@@ -1,1 +1,57 @@
-# osbre
+# OSBRE API
+
+GraphQL-first API foundation for the Open Source Business Rules Engine (OSBRE).
+
+## Requirements
+
+- Node.js 20+
+- pnpm 10+
+- Docker and Docker Compose
+
+## Development
+
+```sh
+pnpm install
+cp .env.example .env
+pnpm db:up
+pnpm db:migrate
+pnpm test
+pnpm build
+pnpm dev
+```
+
+The development server listens on `http://localhost:3000` by default. Set `HOST` and
+`PORT` to override the bind address. PostgreSQL runs in Docker and persists data in the
+`osbre-postgres-data` volume.
+
+Useful database commands:
+
+```sh
+pnpm db:logs
+pnpm db:studio
+pnpm db:down
+```
+
+The Docker daemon must be running before `pnpm db:up`. Drizzle migrations are committed
+under `drizzle/`; after changing `src/db/schema.ts`, generate a migration with
+`pnpm db:generate` and apply it with `pnpm db:migrate`.
+
+The initial schema includes rulesets, immutable ruleset versions, evaluation records, and
+audit events. The API's readiness probe checks PostgreSQL with `SELECT 1`.
+
+## Dependency policy
+
+The project uses exact dependency versions and configures pnpm to wait 72 hours before
+installing newly published package versions. This reduces exposure to packages that are
+published and quickly replaced or compromised. The policy is configured in `.npmrc` and
+recorded in `pnpm-lock.yaml`.
+
+## Initial endpoints
+
+- `GET /livez` — process liveness probe; always returns `200` while the server is running.
+- `GET /readyz` — readiness probe; returns `200` when dependencies are ready and `503` otherwise.
+- `POST /graphql` — initial GraphQL endpoint.
+- `GET /graphiql` — GraphiQL browser interface in non-production environments.
+
+The API currently contains only the transport foundation and metadata query. Rule authoring,
+evaluation, persistence, and shared application services will be added behind this adapter.
