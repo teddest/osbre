@@ -47,6 +47,12 @@ commands, derived facts, retractions, structured traces, and safety limits. `pnp
 test:coverage` enforces 100% lines, statements, branches, and functions for the pure
 core evaluator. Type-only declarations are excluded from runtime coverage.
 
+Application orchestration lives under `src/application/`. `RulesetService` handles draft,
+validation, publication, activation, rollback, and audit events. `EvaluationService` selects
+an active or explicit immutable version, runs the reference evaluator, and persists completed
+or failed evaluations through repository ports. `DrizzleRulePersistence` provides the
+PostgreSQL adapter.
+
 ## Dependency policy
 
 The project uses exact dependency versions and configures pnpm to wait 72 hours before
@@ -61,5 +67,5 @@ recorded in `pnpm-lock.yaml`.
 - `POST /graphql` — initial GraphQL endpoint.
 - `GET /graphiql` — GraphiQL browser interface in non-production environments.
 
-The API currently contains only the transport foundation and metadata query. Rule authoring,
-evaluation, persistence, and shared application services will be added behind this adapter.
+The API currently exposes transport metadata while domain GraphQL operations are being built
+on top of the application services.

@@ -1,0 +1,166 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { EvaluationService, ApplicationError, RulesetService } from "../src/application/index.js";
+import type {
+  DraftRulesetInput,
+  EvaluationStore,
+  RulePersistence,
+  StoredEvaluation,
+  StoredRuleset,
+  StoredRulesetVersion,
+} from "../src/application/index.js";
+import type { EvaluationResult, Fact, JsonObject } from "../src/core/index.js";
+
+class MemoryPersistence implements RulePersistence {
+  readonly rulesets = new Map<string, StoredRuleset>();
+  readonly versions = new Map<string, StoredRulesetVersion>();
+  readonly evaluations = new Map<string, StoredEvaluation>();
+  readonly audits: Array<{ eventType: string; subjectId: string }> = [];
+  private nextId = 0;
+
+  async createDraft(input: DraftRulesetInput): Promise<StoredRulesetVersion> {
+    const rulesetId = this.id("ruleset");
+    const versionId = this.id("version");
+    this.rulesets.set(rulesetId, { id: rulesetId, key: input.key, name: input.name, description: input.description ?? null, activeVersionId: null });
+    const version = { id: versionId, rulesetId, version: 1, status: "draft" as const, definition: input.definition };
+    this.versions.set(versionId, version);
+    return version;
+  }
+
+  async findRuleset(rulesetId: string) { return this.rulesets.get(rulesetId) ?? null; }
+  async findVersion(versionId: string) { return this.versions.get(versionId) ?? null; }
+  async findActiveVersion(rulesetId: string) {
+    const ruleset = this.rulesets.get(rulesetId);
+    return ruleset?.activeVersionId === null || ruleset === undefined ? null : this.versions.get(ruleset.activeVersionId) ?? null;
+  }
+
+  async createDraftVersion(rulesetId: string, definition: unknown) {
+    const versions = [...this.versions.values()].filter((version) => version.rulesetId === rulesetId);
+    const version = { id: this.id("version"), rulesetId, version: Math.max(...versions.map((item) => item.version)) + 1, status: "draft" as const, definition };
+    this.versions.set(version.id, version);
+    return version;
+  }
+
+  async publishVersion(versionId: string) {
+    const current = this.mustVersion(versionId);
+    const version = { ...current, status: "published" as const };
+    this.versions.set(versionId, version);
+    return version;
+  }
+
+  async activateVersion(versionId: string) {
+    const current = this.mustVersion(versionId);
+    for (const version of this.versions.values()) {
+      if (version.rulesetId === current.rulesetId && version.status === "active") {
+        this.versions.set(version.id, { ...version, status: "retired" });
+      }
+    }
+    const active = { ...current, status: "active" as const };
+    this.versions.set(versionId, active);
+    const ruleset = this.rulesets.get(current.rulesetId)!;
+    this.rulesets.set(ruleset.id, { ...ruleset, activeVersionId: versionId });
+    return active;
+  }
+
+  async recordAuditEvent(input: { rulesetId: string; eventType: string; subjectType: string; subjectId: string; details?: JsonObject }) {
+    this.audits.push({ eventType: input.eventType, subjectId: input.subjectId });
+  }
+
+  async createEvaluation(input: { id: string; rulesetVersionId: string; strategy: "reference"; inputSnapshot: unknown }) {
+    const evaluation: StoredEvaluation = { id: input.id, rulesetVersionId: input.rulesetVersionId, status: "running", result: null };
+    this.evaluations.set(input.id, evaluation);
+    return evaluation;
+  }
+
+  async completeEvaluation(id: string, result: EvaluationResult) {
+    const current = this.mustEvaluation(id);
+    const evaluation = { ...current, status: result.status, result };
+    this.evaluations.set(id, evaluation);
+    return evaluation;
+  }
+
+  async failEvaluation(id: string, _error: { code: string; message: string }) {
+    const current = this.mustEvaluation(id);
+    const evaluation = { ...current, status: "failed" as const };
+    this.evaluations.set(id, evaluation);
+    return evaluation;
+  }
+
+  async findEvaluation(id: string) { return this.evaluations.get(id) ?? null; }
+
+  private id(prefix: string) { this.nextId += 1; return `${prefix}-${this.nextId}`; }
+  private mustVersion(id: string) { const version = this.versions.get(id); if (!version) throw new Error("missing version"); return version; }
+  private mustEvaluation(id: string) { const evaluation = this.evaluations.get(id); if (!evaluation) throw new Error("missing evaluation"); return evaluation; }
+}
+
+const definition = {
+  id: "pricing",
+  version: 1,
+  operatorVersion: "v1" as const,
+  rules: [{
+    id: "welcome",
+    priority: 1,
+    when: [{ type: "customer", binding: "customer" }],
+    actions: [{ kind: "emitCommand" as const, type: "welcome", payload: { id: { $path: "customer.id" } } }],
+  }],
+};
+
+const facts: Fact[] = [{ id: "customer-1", type: "customer", data: { id: "customer-1" } }];
+
+test("publishes, activates, and evaluates an immutable ruleset version", async () => {
+  const persistence = new MemoryPersistence();
+  const rulesets = new RulesetService(persistence);
+  const evaluations = new EvaluationService(persistence, persistence);
+
+  const draft = await rulesets.createDraft({ key: "pricing", name: "Pricing", definition });
+  assert.deepEqual(rulesets.validate(definition), []);
+  const published = await rulesets.publishVersion(draft.id);
+  const active = await rulesets.activateVersion(published.id);
+  const result = await evaluations.evaluate({ rulesetId: draft.rulesetId, evaluationId: "evaluation-1", facts });
+
+  assert.equal(active.status, "active");
+  assert.equal(result.evaluationId, "evaluation-1");
+  assert.equal(result.commands[0]?.type, "welcome");
+  assert.equal((await evaluations.findEvaluation("evaluation-1")).status, "completed");
+  assert.deepEqual(persistence.audits.map((audit) => audit.eventType), ["rulesetVersionPublished", "rulesetVersionActivated"]);
+});
+
+test("creates a new version and rolls back without mutating history", async () => {
+  const persistence = new MemoryPersistence();
+  const service = new RulesetService(persistence);
+  const draft = await service.createDraft({ key: "pricing", name: "Pricing", definition });
+  const first = await service.publishVersion(draft.id);
+  await service.activateVersion(first.id);
+  const secondDraft = await service.createDraftVersion(draft.rulesetId, { ...definition, version: 2 });
+  const second = await service.publishVersion(secondDraft.id);
+  await service.activateVersion(second.id);
+  const rollback = await service.activateVersion(first.id);
+
+  assert.equal(rollback.id, first.id);
+  assert.equal((await persistence.findVersion(second.id))?.status, "retired");
+  assert.equal((await persistence.findVersion(first.id))?.status, "active");
+});
+
+test("rejects invalid lifecycle and evaluation requests with typed errors", async () => {
+  const persistence = new MemoryPersistence();
+  const rulesets = new RulesetService(persistence);
+  const evaluations = new EvaluationService(persistence, persistence);
+
+  await assert.rejects(() => rulesets.createDraftVersion("missing", definition), (error: unknown) => error instanceof ApplicationError && error.code === "RULESET_NOT_FOUND");
+  const draft = await rulesets.createDraft({ key: "pricing", name: "Pricing", definition: { ...definition, operatorVersion: "v2" as never } });
+  await assert.rejects(() => rulesets.publishVersion(draft.id), /Rule definition is invalid/);
+  await assert.rejects(() => evaluations.evaluate({ rulesetId: draft.rulesetId, facts }), (error: unknown) => error instanceof ApplicationError && error.code === "NO_ACTIVE_RULESET_VERSION");
+  await assert.rejects(() => evaluations.findEvaluation("missing"), (error: unknown) => error instanceof ApplicationError && error.code === "EVALUATION_NOT_FOUND");
+});
+
+test("records failed evaluations when a persisted definition is invalid", async () => {
+  const persistence = new MemoryPersistence();
+  const rulesets = new RulesetService(persistence);
+  const evaluations = new EvaluationService(persistence, persistence);
+  const draft = await rulesets.createDraft({ key: "bad", name: "Bad", definition: { ...definition, operatorVersion: "v2" as never } });
+  const version = await persistence.publishVersion(draft.id);
+  await persistence.activateVersion(version.id);
+
+  await assert.rejects(() => evaluations.evaluate({ rulesetId: draft.rulesetId, evaluationId: "failed-1", facts }), /Rule definition is invalid/);
+  assert.equal((await evaluations.findEvaluation("failed-1")).status, "failed");
+});
