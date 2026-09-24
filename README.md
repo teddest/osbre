@@ -39,6 +39,14 @@ under `drizzle/`; after changing `src/db/schema.ts`, generate a migration with
 The initial schema includes rulesets, immutable ruleset versions, evaluation records, and
 audit events. The API's readiness probe checks PostgreSQL with `SELECT 1`.
 
+## Core evaluator
+
+The reference evaluator is a pure TypeScript module under `src/core/`. It validates a
+versioned data-only rule AST and implements deterministic match-resolve-act execution,
+commands, derived facts, retractions, structured traces, and safety limits. `pnpm
+test:coverage` enforces 100% lines, statements, branches, and functions for the pure
+core evaluator. Type-only declarations are excluded from runtime coverage.
+
 ## Dependency policy
 
 The project uses exact dependency versions and configures pnpm to wait 72 hours before
