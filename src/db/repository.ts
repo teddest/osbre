@@ -1,6 +1,7 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, ilike, lt, or } from "drizzle-orm";
 import type { EvaluationResult, JsonObject } from "../core/index.js";
 import type {
+  AuditEventInput,
   DraftRulesetInput,
   EvaluationStore,
   RulePersistence,
@@ -19,6 +20,7 @@ function mapRuleset(value: typeof rulesets.$inferSelect): StoredRuleset {
     name: value.name,
     description: value.description,
     activeVersionId: value.activeVersionId,
+    createdAt: value.createdAt,
   };
 }
 
@@ -79,6 +81,36 @@ export class DrizzleRulePersistence implements RulePersistence, RulesetStore, Ev
     return this.findVersion(ruleset.activeVersionId);
   }
 
+  async listRulesets(input: { first: number; after?: { createdAt: Date; id: string }; search?: string }): Promise<{
+    nodes: StoredRuleset[];
+    hasNextPage: boolean;
+    endCursor: { createdAt: Date; id: string } | null;
+  }> {
+    const filters = [];
+    if (input.search !== undefined && input.search.length > 0) {
+      const pattern = `%${input.search}%`;
+      filters.push(or(ilike(rulesets.key, pattern), ilike(rulesets.name, pattern)));
+    }
+    if (input.after !== undefined) {
+      filters.push(or(
+        lt(rulesets.createdAt, input.after.createdAt),
+        and(eq(rulesets.createdAt, input.after.createdAt), lt(rulesets.id, input.after.id)),
+      ));
+    }
+
+    const rows = await this.database.select().from(rulesets)
+      .where(filters.length === 0 ? undefined : and(...filters))
+      .orderBy(desc(rulesets.createdAt), desc(rulesets.id))
+      .limit(input.first + 1);
+    const page = rows.slice(0, input.first);
+    const last = page.at(-1);
+    return {
+      nodes: page.map(mapRuleset),
+      hasNextPage: rows.length > input.first,
+      endCursor: last === undefined ? null : { createdAt: last.createdAt, id: last.id },
+    };
+  }
+
   async createDraftVersion(rulesetId: string, definition: unknown): Promise<StoredRulesetVersion> {
     const [latest] = await this.database.select({ version: rulesetVersions.version })
       .from(rulesetVersions)
@@ -94,15 +126,18 @@ export class DrizzleRulePersistence implements RulePersistence, RulesetStore, Ev
     return mapVersion(version);
   }
 
-  async publishVersion(versionId: string): Promise<StoredRulesetVersion> {
-    const [version] = await this.database.update(rulesetVersions)
-      .set({ status: "published", publishedAt: new Date() })
-      .where(eq(rulesetVersions.id, versionId))
-      .returning();
-    return mapVersion(version);
+  async publishVersion(versionId: string, audit: AuditEventInput): Promise<StoredRulesetVersion> {
+    return this.database.transaction(async (tx) => {
+      const [version] = await tx.update(rulesetVersions)
+        .set({ status: "published", publishedAt: new Date() })
+        .where(eq(rulesetVersions.id, versionId))
+        .returning();
+      await tx.insert(auditEvents).values(audit);
+      return mapVersion(version);
+    });
   }
 
-  async activateVersion(versionId: string): Promise<StoredRulesetVersion> {
+  async activateVersion(versionId: string, audit: AuditEventInput): Promise<StoredRulesetVersion> {
     return this.database.transaction(async (tx) => {
       const [selected] = await tx.select().from(rulesetVersions).where(eq(rulesetVersions.id, versionId)).limit(1);
       if (selected === undefined) {
@@ -118,6 +153,7 @@ export class DrizzleRulePersistence implements RulePersistence, RulesetStore, Ev
       await tx.update(rulesets)
         .set({ activeVersionId: versionId, updatedAt: new Date() })
         .where(eq(rulesets.id, selected.rulesetId));
+      await tx.insert(auditEvents).values(audit);
       return mapVersion(active);
     });
   }

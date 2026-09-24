@@ -1,5 +1,8 @@
 import { buildApp } from "./app.js";
+import { EvaluationService } from "./application/evaluation-service.js";
+import { RulesetService } from "./application/ruleset-service.js";
 import { createDatabase, isDatabaseReady } from "./db/client.js";
+import { DrizzleRulePersistence } from "./db/repository.js";
 
 const port = Number.parseInt(process.env.PORT ?? "3000", 10);
 const host = process.env.HOST ?? "0.0.0.0";
@@ -9,9 +12,14 @@ if (!Number.isInteger(port) || port < 1 || port > 65_535) {
 }
 
 const database = createDatabase();
+const persistence = new DrizzleRulePersistence(database.db);
 const app = await buildApp({
   logger: true,
   readinessCheck: () => isDatabaseReady(database.sql),
+  services: {
+    rulesets: new RulesetService(persistence),
+    evaluations: new EvaluationService(persistence, persistence),
+  },
 });
 
 const shutdown = async (signal: string) => {

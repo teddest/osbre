@@ -1,5 +1,6 @@
 import { assertValidRuleSet, validateRuleSet, type RuleSet } from "../core/index.js";
 import { ApplicationError } from "./errors.js";
+import { decodeCursor, encodeCursor, normalizePageSize } from "./pagination.js";
 import type { DraftRulesetInput, RulesetStore, StoredRulesetVersion } from "./ports.js";
 
 export class RulesetService {
@@ -11,6 +12,29 @@ export class RulesetService {
 
   async createDraft(input: DraftRulesetInput): Promise<StoredRulesetVersion> {
     return this.store.createDraft(input);
+  }
+
+  async findRuleset(rulesetId: string) {
+    return this.store.findRuleset(rulesetId);
+  }
+
+  async listRulesets(input: { first?: number | null; after?: string | null; search?: string | null } = {}) {
+    const page = await this.store.listRulesets({
+      first: normalizePageSize(input.first),
+      after: decodeCursor(input.after),
+      search: input.search ?? undefined,
+    });
+    return {
+      nodes: page.nodes,
+      pageInfo: {
+        hasNextPage: page.hasNextPage,
+        endCursor: page.endCursor === null ? null : encodeCursor(page.endCursor),
+      },
+    };
+  }
+
+  async findVersion(versionId: string) {
+    return this.store.findVersion(versionId);
   }
 
   async createDraftVersion(rulesetId: string, definition: unknown): Promise<StoredRulesetVersion> {
@@ -33,15 +57,13 @@ export class RulesetService {
       );
     }
 
-    const published = await this.store.publishVersion(versionId);
-    await this.store.recordAuditEvent({
+    return this.store.publishVersion(versionId, {
       rulesetId: version.rulesetId,
       eventType: "rulesetVersionPublished",
       subjectType: "rulesetVersion",
       subjectId: versionId,
       details: { version: version.version },
     });
-    return published;
   }
 
   async activateVersion(versionId: string): Promise<StoredRulesetVersion> {
@@ -53,15 +75,13 @@ export class RulesetService {
       );
     }
 
-    const active = await this.store.activateVersion(versionId);
-    await this.store.recordAuditEvent({
+    return this.store.activateVersion(versionId, {
       rulesetId: version.rulesetId,
       eventType: "rulesetVersionActivated",
       subjectType: "rulesetVersion",
       subjectId: versionId,
       details: { version: version.version },
     });
-    return active;
   }
 
   private async requireVersion(versionId: string): Promise<StoredRulesetVersion> {

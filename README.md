@@ -36,6 +36,12 @@ The Docker daemon must be running before `pnpm db:up`. Drizzle migrations are co
 under `drizzle/`; after changing `src/db/schema.ts`, generate a migration with
 `pnpm db:generate` and apply it with `pnpm db:migrate`.
 
+With PostgreSQL running and `DATABASE_URL` configured, run the repository integration tests:
+
+```sh
+pnpm test:integration
+```
+
 The initial schema includes rulesets, immutable ruleset versions, evaluation records, and
 audit events. The API's readiness probe checks PostgreSQL with `SELECT 1`.
 
@@ -67,5 +73,7 @@ recorded in `pnpm-lock.yaml`.
 - `POST /graphql` — initial GraphQL endpoint.
 - `GET /graphiql` — GraphiQL browser interface in non-production environments.
 
-The API currently exposes transport metadata while domain GraphQL operations are being built
-on top of the application services.
+The GraphQL API exposes transport metadata plus ruleset validation, draft creation,
+publication, activation, and reference evaluation operations through the application services.
+See [`docs/graphql-examples.md`](docs/graphql-examples.md) for complete queries, mutations,
+variables, and error responses.

@@ -1,11 +1,270 @@
-export const schema = `# The initial API surface is intentionally small while domain services are built.\ntype ApiInfo {\n  name: String!\n  version: String!\n}\n\ntype Health {\n  status: String!\n}\n\ntype Query {\n  api: ApiInfo!\n  health: Health!\n}\n`;
+import { GraphQLError, GraphQLScalarType, Kind, type ValueNode } from "graphql";
+import { EvaluationService } from "./application/evaluation-service.js";
+import { ApplicationError } from "./application/errors.js";
+import { RulesetService } from "./application/ruleset-service.js";
+import { RuleValidationError } from "./core/index.js";
+import type { EvaluationLimits, Fact, JsonValue, TraceMode } from "./core/index.js";
 
-export const resolvers = {
-  Query: {
-    api: () => ({
-      name: "osbre-api",
-      version: "0.1.0",
-    }),
-    health: () => ({ status: "ok" }),
-  },
+export interface ApiServices {
+  rulesets: RulesetService;
+  evaluations: EvaluationService;
+}
+
+const parseJsonLiteral = (ast: ValueNode): JsonValue => {
+  switch (ast.kind) {
+    case Kind.NULL:
+      return null;
+    case Kind.BOOLEAN:
+      return ast.value;
+    case Kind.INT:
+      return Number.parseInt(ast.value, 10);
+    case Kind.FLOAT:
+      return Number.parseFloat(ast.value);
+    case Kind.STRING:
+    case Kind.ENUM:
+      return ast.value;
+    case Kind.LIST:
+      return ast.values.map(parseJsonLiteral);
+    case Kind.OBJECT:
+      return Object.fromEntries(ast.fields.map((field) => [field.name.value, parseJsonLiteral(field.value)]));
+    default:
+      throw new GraphQLError("JSON values must be literals");
+  }
 };
+
+const jsonScalar = new GraphQLScalarType({
+  name: "JSON",
+  description: "A JSON-compatible value",
+  serialize: (value) => value as JsonValue,
+  parseValue: (value) => value as JsonValue,
+  parseLiteral: parseJsonLiteral,
+});
+
+export const schema = `
+scalar JSON
+
+type ApiInfo {
+  name: String!
+  version: String!
+}
+
+type Health {
+  status: String!
+}
+
+type Ruleset {
+  id: ID!
+  key: String!
+  name: String!
+  description: String
+  activeVersionId: ID
+  createdAt: String!
+}
+
+type PageInfo {
+  hasNextPage: Boolean!
+  endCursor: String
+}
+
+type RulesetConnection {
+  nodes: [Ruleset!]!
+  pageInfo: PageInfo!
+}
+
+type RulesetVersion {
+  id: ID!
+  rulesetId: ID!
+  version: Int!
+  status: String!
+  definition: JSON!
+}
+
+type ValidationIssue {
+  path: String!
+  code: String!
+  message: String!
+}
+
+type ValidationResult {
+  valid: Boolean!
+  issues: [ValidationIssue!]!
+}
+
+type EvaluationResult {
+  evaluationId: ID!
+  rulesetId: ID!
+  rulesetVersion: Int!
+  strategy: String!
+  status: String!
+  terminationReason: String!
+  facts: JSON!
+  commands: JSON!
+  metrics: JSON!
+  trace: JSON!
+  error: JSON
+}
+
+type EvaluationRecord {
+  id: ID!
+  rulesetVersionId: ID!
+  status: String!
+  result: JSON
+}
+
+input CreateRulesetInput {
+  key: String!
+  name: String!
+  description: String
+  definition: JSON!
+}
+
+input EvaluationLimitsInput {
+  maxFirings: Int
+  maxDerivedFacts: Int
+}
+
+input EvaluateInput {
+  rulesetId: ID!
+  versionId: ID
+  evaluationId: ID
+  facts: JSON!
+  traceMode: String
+  limits: EvaluationLimitsInput
+}
+
+type Query {
+  api: ApiInfo!
+  health: Health!
+  ruleset(id: ID!): Ruleset
+  rulesets(first: Int = 20, after: String, search: String): RulesetConnection!
+  evaluation(id: ID!): EvaluationRecord
+}
+
+type Mutation {
+  createRuleset(input: CreateRulesetInput!): RulesetVersion!
+  validateRuleset(definition: JSON!): ValidationResult!
+  publishRulesetVersion(versionId: ID!): RulesetVersion!
+  activateRulesetVersion(versionId: ID!): RulesetVersion!
+  evaluate(input: EvaluateInput!): EvaluationResult!
+}
+`;
+
+function toGraphQLError(error: unknown): GraphQLError {
+  if (error instanceof RuleValidationError) {
+    return new GraphQLError(error.message, { extensions: { code: error.code, issues: error.issues } });
+  }
+  if (error instanceof ApplicationError) {
+    return new GraphQLError(error.message, { extensions: { code: error.code } });
+  }
+  return new GraphQLError("An unexpected error occurred", { extensions: { code: "INTERNAL_ERROR" } });
+}
+
+function requireServices(services: ApiServices | undefined): ApiServices {
+  if (services === undefined) {
+    throw new GraphQLError("Domain services are not configured", { extensions: { code: "SERVICE_UNAVAILABLE" } });
+  }
+  return services;
+}
+
+function asLimits(value: { maxFirings?: number | null; maxDerivedFacts?: number | null } | null | undefined): Partial<EvaluationLimits> | undefined {
+  if (value === null || value === undefined) {
+    return undefined;
+  }
+  return {
+    ...(value.maxFirings === null || value.maxFirings === undefined ? {} : { maxFirings: value.maxFirings }),
+    ...(value.maxDerivedFacts === null || value.maxDerivedFacts === undefined ? {} : { maxDerivedFacts: value.maxDerivedFacts }),
+  };
+}
+
+export function createResolvers(services?: ApiServices) {
+  return {
+    JSON: jsonScalar,
+    Ruleset: {
+      createdAt: (parent: { createdAt: Date | string }) => parent.createdAt instanceof Date
+        ? parent.createdAt.toISOString()
+        : parent.createdAt,
+    },
+    Query: {
+      api: () => ({ name: "osbre-api", version: "0.1.0" }),
+      health: () => ({ status: "ok" }),
+      ruleset: async (_parent: unknown, args: { id: string }) => {
+        try {
+          return await requireServices(services).rulesets.findRuleset(args.id);
+        } catch (error) {
+          throw toGraphQLError(error);
+        }
+      },
+      rulesets: async (_parent: unknown, args: { first?: number | null; after?: string | null; search?: string | null }) => {
+        try {
+          return await requireServices(services).rulesets.listRulesets(args);
+        } catch (error) {
+          throw toGraphQLError(error);
+        }
+      },
+      evaluation: async (_parent: unknown, args: { id: string }) => {
+        try {
+          return await requireServices(services).evaluations.findEvaluation(args.id);
+        } catch (error) {
+          throw toGraphQLError(error);
+        }
+      },
+    },
+    Mutation: {
+      createRuleset: async (_parent: unknown, args: { input: { key: string; name: string; description?: string; definition: unknown } }) => {
+        try {
+          return await requireServices(services).rulesets.createDraft(args.input);
+        } catch (error) {
+          throw toGraphQLError(error);
+        }
+      },
+      validateRuleset: (_parent: unknown, args: { definition: unknown }) => {
+        const issues = services?.rulesets.validate(args.definition) ?? [{
+          path: "",
+          code: "SERVICE_UNAVAILABLE",
+          message: "Domain services are not configured",
+        }];
+        return { valid: issues.length === 0, issues };
+      },
+      publishRulesetVersion: async (_parent: unknown, args: { versionId: string }) => {
+        try {
+          return await requireServices(services).rulesets.publishVersion(args.versionId);
+        } catch (error) {
+          throw toGraphQLError(error);
+        }
+      },
+      activateRulesetVersion: async (_parent: unknown, args: { versionId: string }) => {
+        try {
+          return await requireServices(services).rulesets.activateVersion(args.versionId);
+        } catch (error) {
+          throw toGraphQLError(error);
+        }
+      },
+      evaluate: async (_parent: unknown, args: { input: {
+        rulesetId: string;
+        versionId?: string | null;
+        evaluationId?: string | null;
+        facts: unknown;
+        traceMode?: string | null;
+        limits?: { maxFirings?: number | null; maxDerivedFacts?: number | null } | null;
+      } }) => {
+        try {
+          if (!Array.isArray(args.input.facts)) {
+            throw new GraphQLError("facts must be a JSON array", { extensions: { code: "BAD_USER_INPUT" } });
+          }
+          return await requireServices(services).evaluations.evaluate({
+            rulesetId: args.input.rulesetId,
+            versionId: args.input.versionId ?? undefined,
+            evaluationId: args.input.evaluationId ?? undefined,
+            facts: args.input.facts as Fact[],
+            traceMode: (args.input.traceMode ?? undefined) as TraceMode | undefined,
+            limits: asLimits(args.input.limits),
+          });
+        } catch (error) {
+          throw toGraphQLError(error);
+        }
+      },
+    },
+  };
+}
+
+export const resolvers = createResolvers();
