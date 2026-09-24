@@ -6,18 +6,38 @@ GraphQL-first API foundation for the Open Source Business Rules Engine (OSBRE).
 
 - Node.js 20+
 - pnpm 10+
+- Docker and Docker Compose
 
 ## Development
 
 ```sh
 pnpm install
+cp .env.example .env
+pnpm db:up
+pnpm db:migrate
 pnpm test
 pnpm build
 pnpm dev
 ```
 
 The development server listens on `http://localhost:3000` by default. Set `HOST` and
-`PORT` to override the bind address.
+`PORT` to override the bind address. PostgreSQL runs in Docker and persists data in the
+`osbre-postgres-data` volume.
+
+Useful database commands:
+
+```sh
+pnpm db:logs
+pnpm db:studio
+pnpm db:down
+```
+
+The Docker daemon must be running before `pnpm db:up`. Drizzle migrations are committed
+under `drizzle/`; after changing `src/db/schema.ts`, generate a migration with
+`pnpm db:generate` and apply it with `pnpm db:migrate`.
+
+The initial schema includes rulesets, immutable ruleset versions, evaluation records, and
+audit events. The API's readiness probe checks PostgreSQL with `SELECT 1`.
 
 ## Dependency policy
 

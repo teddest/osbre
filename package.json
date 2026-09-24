@@ -12,15 +12,25 @@
     "build": "tsc -p tsconfig.json",
     "dev": "tsx watch src/server.ts",
     "start": "node dist/server.js",
-    "test": "node --import tsx --test test/**/*.test.ts"
+    "test": "node --import tsx --test test/**/*.test.ts",
+    "db:up": "docker compose up -d postgres",
+    "db:down": "docker compose down",
+    "db:logs": "docker compose logs -f postgres",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "drizzle-kit migrate",
+    "db:studio": "drizzle-kit studio"
   },
   "dependencies": {
+    "dotenv": "18.0.1",
+    "drizzle-orm": "0.45.2",
     "fastify": "5.12.5",
     "graphql": "16.14.2",
-    "mercurius": "16.10.0"
+    "mercurius": "16.10.0",
+    "postgres": "3.4.9"
   },
   "devDependencies": {
     "@types/node": "24.13.6",
+    "drizzle-kit": "0.31.10",
     "tsx": "4.23.15",
     "typescript": "5.9.3"
   }

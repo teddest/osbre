@@ -1,0 +1,20 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: osbre
+      POSTGRES_PASSWORD: osbre_dev
+      POSTGRES_DB: osbre
+    ports:
+      - "5432:5432"
+    volumes:
+      - osbre-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U osbre -d osbre"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  osbre-postgres-data:
