@@ -1,6 +1,6 @@
 # Authentication and authorization (OIDC)
 
-**Status:** Initial implementation on `feat/oidc-auth`; provider login, Redis-backed web sessions, API JWT validation, and operation permissions are wired.
+**Status:** Initial implementation; provider login, Redis-backed web sessions, API JWT validation, and operation permissions are wired.
 
 OSBRE uses OpenID Connect (OIDC) for user authentication and OAuth 2.0 access tokens for API requests. The application must depend on the OIDC/OAuth standards, not on Keycloak-specific endpoints, SDKs, token claims, or admin APIs. Keycloak is only the local development identity provider.
 
@@ -14,7 +14,9 @@ OSBRE uses OpenID Connect (OIDC) for user authentication and OAuth 2.0 access to
 
 ## Web sign-in and session
 
-1. The web console acts as an OIDC confidential client and uses Authorization Code flow with PKCE (`S256`). It discovers authorization, token, and end-session endpoints from the configured issuer's `/.well-known/openid-configuration` metadata.
+The console dashboard (`/`) verifies the server-side session before rendering and redirects anonymous visitors to a dedicated `/sign-in` page. That page starts the OIDC flow; successful callbacks return to the dashboard. The GraphQL BFF independently verifies the session for every request, so route rendering is not the API's security boundary.
+
+1. The web console acts as an OIDC confidential client and uses Authorization Code flow with PKCE (`S256`). It discovers authorization, token, and end-session endpoints from the configured issuer's `/.well-known/openid-configuration` metadata. Sign-in requests include `prompt=login` so an existing identity-provider SSO session does not silently replace a missing OSBRE session.
 2. Generate and validate `state`, `nonce`, and PKCE verifier values. Validate the issuer, audience/client, signature, and nonce on the ID token before establishing a session. Redirect URIs must be exact, configured values; do not accept a caller-supplied arbitrary return URL.
 3. Keep provider tokens on the server side. The browser receives only an opaque session cookie marked `HttpOnly`, `Secure` in HTTPS deployments, and `SameSite=Lax` (or stricter where compatible), scoped to the console. Rotate the session after login and invalidate it on logout. Never put access or refresh tokens in browser storage or URLs.
 4. The same-origin GraphQL Route Handler obtains the current session's access token and forwards it to the API as `Authorization: Bearer <access-token>`. It forwards only the GraphQL body and required content headers; it never forwards cookies or arbitrary incoming authorization headers. Cookie-authenticated POSTs require an exact same-origin `Origin` header and use `SameSite=Lax` cookies.
@@ -70,13 +72,14 @@ The API validates issuer/audience and permission-map configuration before listen
 
 ## Local development with Keycloak
 
-The root `compose.yaml` includes pinned Keycloak and Redis development images and imports `infra/keycloak/realm-import.json` on first startup. `pnpm identity:up` starts both.
+The root `compose.yaml` includes pinned Keycloak and Redis development images and imports `infra/keycloak/realm-import.json` on first startup. `pnpm identity:up` starts both. The realm fixture seeds the `osbre-web` confidential OIDC client, `osbre-api` audience client, realm roles, and a local admin user.
 
 ```sh
 pnpm identity:up
 ```
 
-- Admin console: `http://localhost:8080` (local-only defaults: `admin` / `admin`)
+- Keycloak admin console: `http://localhost:8080` (master-realm bootstrap admin: `admin` / `admin`)
+- OSBRE app sign-in: realm `osbre`, user `admin`, password `admin` (assigned `osbre-admin`)
 - Session store: Redis on `localhost:6379` (local-only, no authentication; bound to loopback)
 - Issuer: `http://localhost:8080/realms/osbre`
 - Discovery: `http://localhost:8080/realms/osbre/.well-known/openid-configuration`
@@ -84,7 +87,9 @@ pnpm identity:up
 - Web client: `osbre-web` (confidential; fixture secret `osbre-local-dev-secret`)
 - API audience/client: `osbre-api`
 
-The imported realm is development-only, bound to loopback, and must never be used as a production identity configuration. In the Keycloak admin console, select the `osbre` realm, create a local user, set a non-temporary development password, and assign the `osbre-admin` or `osbre-reader` realm role. The fixture enables PKCE `S256` and adds the `osbre-api` audience to web-client access tokens. Root `.env.example` maps these local roles to OSBRE permissions; `apps/web/.env.example` contains the web client, Redis URL, and development-only encryption key. Do not add real credentials or production users to the realm fixture.
+The imported realm is development-only, bound to loopback, and must never be used as a production identity configuration. Sign in to the OSBRE console with the seeded `admin` user. You can create additional users in the Keycloak admin console, select the `osbre` realm, and assign `osbre-reader` for read-only permissions. The fixture enables PKCE `S256` and adds the `osbre-api` audience to web-client access tokens. Root `.env.example` maps these local roles to OSBRE permissions; `apps/web/.env.example` contains the web client, Redis URL, and development-only encryption key. The seeded `admin` / `admin` credentials must never be reused outside local development. Do not add real credentials or production users to the realm fixture.
+
+Keycloak imports the realm only when it is first created. To re-seed an existing local Keycloak container after changing this fixture, run `docker compose rm -sf keycloak` followed by `pnpm identity:up`; this removes only the disposable Keycloak container, not the PostgreSQL data volume.
 
 For containers that later need to call Keycloak, ensure the configured issuer URL resolves to the same issuer value embedded in tokens. If host and container network names differ, provide a network alias or equivalent routing rather than weakening exact issuer validation.
 

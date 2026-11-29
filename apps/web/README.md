@@ -10,4 +10,4 @@ pnpm --filter @osbre/web build
 pnpm --filter @osbre/web check
 ```
 
-The app handles OIDC login and logout with Next.js Route Handlers. Its same-origin `/graphql` Route Handler requires a server-managed Redis session, refreshes access tokens when needed, and forwards only the bearer token and GraphQL body to the configured API. Copy `.env.example` to `.env.local`; configuration and local Keycloak setup are documented in [`../../docs/authentication.md`](../../docs/authentication.md).
+The app handles OIDC login and logout with Next.js Route Handlers. The dashboard route (`/`) requires a valid server-managed session and redirects signed-out visitors to `/sign-in`. Its same-origin `/graphql` Route Handler also requires a session, refreshes access tokens when needed, and forwards only the bearer token and GraphQL body to the configured API. Copy `.env.example` to `.env.local`; configuration and local Keycloak setup are documented in [`../../docs/authentication.md`](../../docs/authentication.md).
