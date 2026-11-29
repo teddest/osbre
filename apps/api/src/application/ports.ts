@@ -9,6 +9,7 @@ export interface StoredRuleset {
   name: string;
   description: string | null;
   activeVersionId: string | null;
+  createdAt: Date;
 }
 
 export interface StoredRulesetVersion {
@@ -26,21 +27,35 @@ export interface DraftRulesetInput {
   definition: unknown;
 }
 
+export interface AuditEventInput {
+  rulesetId: string;
+  eventType: string;
+  subjectType: string;
+  subjectId: string;
+  details?: JsonObject;
+}
+
+export interface RulesetCursor {
+  createdAt: Date;
+  id: string;
+}
+
+export interface StoredRulesetPage {
+  nodes: StoredRuleset[];
+  hasNextPage: boolean;
+  endCursor: RulesetCursor | null;
+}
+
 export interface RulesetStore {
   createDraft(input: DraftRulesetInput): Promise<StoredRulesetVersion>;
   findRuleset(rulesetId: string): Promise<StoredRuleset | null>;
   findVersion(versionId: string): Promise<StoredRulesetVersion | null>;
   findActiveVersion(rulesetId: string): Promise<StoredRulesetVersion | null>;
+  listRulesets(input: { first: number; after?: RulesetCursor; search?: string }): Promise<StoredRulesetPage>;
   createDraftVersion(rulesetId: string, definition: unknown): Promise<StoredRulesetVersion>;
-  publishVersion(versionId: string): Promise<StoredRulesetVersion>;
-  activateVersion(versionId: string): Promise<StoredRulesetVersion>;
-  recordAuditEvent(input: {
-    rulesetId: string;
-    eventType: string;
-    subjectType: string;
-    subjectId: string;
-    details?: JsonObject;
-  }): Promise<void>;
+  publishVersion(versionId: string, audit: AuditEventInput): Promise<StoredRulesetVersion>;
+  activateVersion(versionId: string, audit: AuditEventInput): Promise<StoredRulesetVersion>;
+  recordAuditEvent(input: AuditEventInput): Promise<void>;
 }
 
 export interface StoredEvaluation {

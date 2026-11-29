@@ -1,40 +1,25 @@
 {
-  "name": "@osbre/api",
-  "version": "0.1.0",
+  "name": "osbre-workspace",
   "private": true,
   "packageManager": "pnpm@10.33.2",
-  "description": "OSBRE GraphQL-first business rules API",
-  "type": "module",
   "engines": {
-    "node": ">=20"
+    "node": ">=20.9"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "dev": "tsx watch src/server.ts",
-    "start": "node dist/server.js",
-    "test:unit": "node --import tsx --test test/**/*.test.ts",
-    "test": "pnpm test:coverage",
-    "test:coverage": "c8 --all --include=src/core/**/*.ts --exclude=src/core/types.ts --reporter=text --check-coverage --lines 100 --statements 100 --functions 100 --branches 100 node --import tsx --test test/**/*.test.ts",
-    "db:up": "docker compose up -d postgres",
-    "db:down": "docker compose down",
-    "db:logs": "docker compose logs -f postgres",
-    "db:generate": "drizzle-kit generate",
-    "db:migrate": "drizzle-kit migrate",
-    "db:studio": "drizzle-kit studio"
-  },
-  "dependencies": {
-    "dotenv": "18.0.1",
-    "drizzle-orm": "0.45.2",
-    "fastify": "5.12.5",
-    "graphql": "16.14.2",
-    "mercurius": "16.10.0",
-    "postgres": "3.4.9"
-  },
-  "devDependencies": {
-    "@types/node": "24.13.6",
-    "c8": "12.0.0",
-    "drizzle-kit": "0.31.10",
-    "tsx": "4.23.15",
-    "typescript": "5.9.3"
+    "dev": "pnpm --parallel --filter @osbre/api --filter @osbre/web dev",
+    "dev:api": "pnpm --filter @osbre/api dev",
+    "dev:web": "pnpm --filter @osbre/web dev",
+    "build": "pnpm -r --if-present build",
+    "check": "pnpm --filter @osbre/api build && pnpm --filter @osbre/web check",
+    "test": "pnpm --filter @osbre/api test && pnpm --filter @osbre/web check",
+    "test:integration": "pnpm --filter @osbre/api test:integration",
+    "test:coverage": "pnpm --filter @osbre/api test:coverage",
+    "start:api": "pnpm --filter @osbre/api start",
+    "db:up": "pnpm --filter @osbre/api db:up",
+    "db:down": "pnpm --filter @osbre/api db:down",
+    "db:logs": "pnpm --filter @osbre/api db:logs",
+    "db:generate": "pnpm --filter @osbre/api db:generate",
+    "db:migrate": "pnpm --filter @osbre/api db:migrate",
+    "db:studio": "pnpm --filter @osbre/api db:studio"
   }
 }

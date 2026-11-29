@@ -21,7 +21,7 @@ class MemoryPersistence implements RulePersistence {
   async createDraft(input: DraftRulesetInput): Promise<StoredRulesetVersion> {
     const rulesetId = this.id("ruleset");
     const versionId = this.id("version");
-    this.rulesets.set(rulesetId, { id: rulesetId, key: input.key, name: input.name, description: input.description ?? null, activeVersionId: null });
+    this.rulesets.set(rulesetId, { id: rulesetId, key: input.key, name: input.name, description: input.description ?? null, activeVersionId: null, createdAt: new Date(this.nextId * 1000) });
     const version = { id: versionId, rulesetId, version: 1, status: "draft" as const, definition: input.definition };
     this.versions.set(versionId, version);
     return version;
@@ -34,6 +34,18 @@ class MemoryPersistence implements RulePersistence {
     return ruleset?.activeVersionId === null || ruleset === undefined ? null : this.versions.get(ruleset.activeVersionId) ?? null;
   }
 
+  async listRulesets(input: { first: number; after?: { createdAt: Date; id: string }; search?: string }) {
+    const filtered = [...this.rulesets.values()]
+      .filter((ruleset) => input.search === undefined || `${ruleset.key} ${ruleset.name}`.toLowerCase().includes(input.search.toLowerCase()))
+      .sort((left, right) => right.createdAt.getTime() - left.createdAt.getTime() || right.id.localeCompare(left.id))
+      .filter((ruleset) => input.after === undefined
+        || ruleset.createdAt < input.after.createdAt
+        || (ruleset.createdAt.getTime() === input.after.createdAt.getTime() && ruleset.id < input.after.id));
+    const page = filtered.slice(0, input.first);
+    const last = page.at(-1);
+    return { nodes: page, hasNextPage: filtered.length > input.first, endCursor: last === undefined ? null : { createdAt: last.createdAt, id: last.id } };
+  }
+
   async createDraftVersion(rulesetId: string, definition: unknown) {
     const versions = [...this.versions.values()].filter((version) => version.rulesetId === rulesetId);
     const version = { id: this.id("version"), rulesetId, version: Math.max(...versions.map((item) => item.version)) + 1, status: "draft" as const, definition };
@@ -41,14 +53,15 @@ class MemoryPersistence implements RulePersistence {
     return version;
   }
 
-  async publishVersion(versionId: string) {
+  async publishVersion(versionId: string, audit: { eventType: string; subjectId: string }) {
     const current = this.mustVersion(versionId);
     const version = { ...current, status: "published" as const };
     this.versions.set(versionId, version);
+    this.audits.push({ eventType: audit.eventType, subjectId: audit.subjectId });
     return version;
   }
 
-  async activateVersion(versionId: string) {
+  async activateVersion(versionId: string, audit: { eventType: string; subjectId: string }) {
     const current = this.mustVersion(versionId);
     for (const version of this.versions.values()) {
       if (version.rulesetId === current.rulesetId && version.status === "active") {
@@ -59,6 +72,7 @@ class MemoryPersistence implements RulePersistence {
     this.versions.set(versionId, active);
     const ruleset = this.rulesets.get(current.rulesetId)!;
     this.rulesets.set(ruleset.id, { ...ruleset, activeVersionId: versionId });
+    this.audits.push({ eventType: audit.eventType, subjectId: audit.subjectId });
     return active;
   }
 
@@ -141,6 +155,27 @@ test("creates a new version and rolls back without mutating history", async () =
   assert.equal((await persistence.findVersion(first.id))?.status, "active");
 });
 
+test("lists rulesets with stable cursor pagination, search, and limits", async () => {
+  const persistence = new MemoryPersistence();
+  const service = new RulesetService(persistence);
+  await service.createDraft({ key: "alpha", name: "Alpha", definition });
+  await service.createDraft({ key: "beta", name: "Beta", definition });
+  await service.createDraft({ key: "gamma", name: "Gamma", definition });
+
+  const firstPage = await service.listRulesets({ first: 2 });
+  assert.equal(firstPage.nodes.length, 2);
+  assert.equal(firstPage.pageInfo.hasNextPage, true);
+  assert.ok(firstPage.pageInfo.endCursor);
+
+  const secondPage = await service.listRulesets({ first: 2, after: firstPage.pageInfo.endCursor });
+  assert.equal(secondPage.nodes.length, 1);
+  assert.equal(secondPage.pageInfo.hasNextPage, false);
+  assert.equal((await service.listRulesets({ search: "beta" })).nodes[0]?.key, "beta");
+
+  await assert.rejects(() => service.listRulesets({ first: 101 }), (error: unknown) => error instanceof ApplicationError && error.code === "INVALID_PAGE_SIZE");
+  await assert.rejects(() => service.listRulesets({ after: "not-a-cursor" }), (error: unknown) => error instanceof ApplicationError && error.code === "INVALID_CURSOR");
+});
+
 test("rejects invalid lifecycle and evaluation requests with typed errors", async () => {
   const persistence = new MemoryPersistence();
   const rulesets = new RulesetService(persistence);
@@ -158,8 +193,8 @@ test("records failed evaluations when a persisted definition is invalid", async 
   const rulesets = new RulesetService(persistence);
   const evaluations = new EvaluationService(persistence, persistence);
   const draft = await rulesets.createDraft({ key: "bad", name: "Bad", definition: { ...definition, operatorVersion: "v2" as never } });
-  const version = await persistence.publishVersion(draft.id);
-  await persistence.activateVersion(version.id);
+  const version = await persistence.publishVersion(draft.id, { eventType: "published", subjectId: draft.id });
+  await persistence.activateVersion(version.id, { eventType: "activated", subjectId: version.id });
 
   await assert.rejects(() => evaluations.evaluate({ rulesetId: draft.rulesetId, evaluationId: "failed-1", facts }), /Rule definition is invalid/);
   assert.equal((await evaluations.findEvaluation("failed-1")).status, "failed");

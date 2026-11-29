@@ -5,7 +5,9 @@ export type ApplicationErrorCode =
   | "RULESET_VERSION_NOT_ACTIVATABLE"
   | "RULESET_VERSION_NOT_EVALUATABLE"
   | "NO_ACTIVE_RULESET_VERSION"
-  | "EVALUATION_NOT_FOUND";
+  | "EVALUATION_NOT_FOUND"
+  | "INVALID_CURSOR"
+  | "INVALID_PAGE_SIZE";
 
 export class ApplicationError extends Error {
   constructor(

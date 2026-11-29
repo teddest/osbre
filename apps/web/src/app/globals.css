@@ -1,0 +1,125 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "./design-tokens.css";
+@import "./shadcn-theme.css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-osbre-link: var(--color-link);
+  --color-osbre-link-soft: var(--color-link-soft);
+  --color-osbre-error: var(--color-error);
+  --color-osbre-warning: var(--color-warning);
+
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+  --font-heading: var(--font-geist-sans);
+  --text-osbre-eyebrow: var(--text-mono-eyebrow);
+  --text-osbre-eyebrow--line-height: var(--leading-mono-eyebrow);
+  --text-osbre-body: var(--text-body-md);
+  --text-osbre-body--line-height: var(--leading-body-md);
+  --text-osbre-small: var(--text-body-sm);
+  --text-osbre-small--line-height: var(--leading-body-sm);
+  --text-osbre-heading: var(--text-heading-lg);
+  --text-osbre-heading--line-height: var(--leading-heading-lg);
+  --text-osbre-heading--letter-spacing: var(--tracking-heading-lg);
+  --text-osbre-heading--font-weight: var(--font-weight-heading-lg);
+  --text-osbre-subheading: var(--text-heading-md);
+  --text-osbre-subheading--line-height: var(--leading-heading-md);
+  --text-osbre-subheading--letter-spacing: var(--tracking-heading-md);
+  --text-osbre-subheading--font-weight: var(--font-weight-heading-md);
+  --text-osbre-code: var(--text-code);
+  --text-osbre-code--line-height: var(--leading-code);
+
+  --spacing-osbre-xxs: var(--spacing-xxs);
+  --spacing-osbre-xs: var(--spacing-xs);
+  --spacing-osbre-sm: var(--spacing-sm);
+  --spacing-osbre-md: var(--spacing-md);
+  --spacing-osbre-lg: var(--spacing-lg);
+  --spacing-osbre-xl: var(--spacing-xl);
+  --spacing-osbre-2xl: var(--spacing-2xl);
+  --spacing-osbre-3xl: var(--spacing-3xl);
+
+  --radius-control: var(--radius-sm);
+  --radius-card: var(--radius-md);
+  --radius-panel: var(--radius-lg);
+}
+
+:root {
+  color-scheme: light;
+  --background: var(--color-canvas);
+  --foreground: var(--color-ink);
+  --card: var(--color-canvas-elevated);
+  --card-foreground: var(--color-ink);
+  --popover: var(--color-canvas-elevated);
+  --popover-foreground: var(--color-ink);
+  --primary: var(--color-primary);
+  --primary-foreground: var(--color-on-primary);
+  --secondary: var(--color-hairline-soft);
+  --secondary-foreground: var(--color-ink);
+  --muted: var(--color-hairline-soft);
+  --muted-foreground: var(--color-body);
+  --accent: var(--color-hairline-soft);
+  --accent-foreground: var(--color-ink);
+  --destructive: var(--color-error);
+  --border: var(--color-hairline);
+  --input: var(--color-hairline);
+  --ring: var(--color-link);
+  --radius: var(--radius-md);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  min-width: 320px;
+}
+
+body {
+  min-height: 100vh;
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-geist-sans), Arial, sans-serif;
+  font-feature-settings: "ss01" on;
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: var(--color-link-soft);
+  color: var(--color-ink);
+}
+
+:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  body {
+    @apply bg-background text-foreground;
+  }
+}

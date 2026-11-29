@@ -1,4 +1,4 @@
-import "dotenv/config";
+import "../config/env.js";
 import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import * as schema from "./schema.js";
