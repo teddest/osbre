@@ -1,4 +1,5 @@
 import { buildApp } from "./app.js";
+import { createAuthenticatorFromEnvironment } from "./auth/oidc.js";
 import { EvaluationService } from "./application/evaluation-service.js";
 import { RulesetService } from "./application/ruleset-service.js";
 import { createDatabase, isDatabaseReady } from "./db/client.js";
@@ -11,15 +12,21 @@ if (!Number.isInteger(port) || port < 1 || port > 65_535) {
   throw new Error("PORT must be an integer between 1 and 65535");
 }
 
+const authenticateToken = createAuthenticatorFromEnvironment();
+if (!authenticateToken) {
+  throw new Error("OIDC_ISSUER_URL and OIDC_API_AUDIENCE are required");
+}
+
 const database = createDatabase();
 const persistence = new DrizzleRulePersistence(database.db);
 const app = await buildApp({
-  logger: true,
+  logger: { redact: ["req.headers.authorization", "req.headers.cookie"] },
   readinessCheck: () => isDatabaseReady(database.sql),
   services: {
     rulesets: new RulesetService(persistence),
     evaluations: new EvaluationService(persistence, persistence),
   },
+  authenticateToken,
 });
 
 const shutdown = async (signal: string) => {

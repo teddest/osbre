@@ -76,3 +76,14 @@ The GraphQL API exposes transport metadata plus ruleset validation, draft creati
 publication, activation, and reference evaluation operations through the application services.
 See [`docs/graphql-examples.md`](docs/graphql-examples.md) for complete queries, mutations,
 variables, and error responses.
+
+## Authentication
+
+The API requires OIDC issuer and audience configuration at startup. It validates bearer JWTs
+against discovered JWKS keys and maps configured scope/group claims to OSBRE permissions at
+GraphQL resolver boundaries. `/livez` and `/readyz` remain public. GraphQL failures use stable
+`UNAUTHENTICATED` and `FORBIDDEN` error codes.
+
+Authentication is an initial implementation; review deployment configuration, data-level
+authorization, and trace redaction before public exposure. Configuration and the local Keycloak
+setup are documented in [`../../docs/authentication.md`](../../docs/authentication.md).

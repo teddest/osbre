@@ -33,6 +33,24 @@ const result: EvaluationResult = {
   trace: [],
 };
 
+const allPermissions = [
+  "rulesets:read",
+  "rulesets:write",
+  "rulesets:publish",
+  "rulesets:activate",
+  "evaluations:run",
+  "evaluations:read",
+];
+
+function authOptions(permissions = allPermissions) {
+  return {
+    authenticateToken: async (token: string) => {
+      if (token !== "valid-test-token") throw new Error("invalid token");
+      return { issuer: "https://issuer.example", subject: "test-user", permissions: new Set(permissions) };
+    },
+  };
+}
+
 function services(overrides: Partial<ApiServices> = {}): ApiServices {
   return {
     rulesets: {
@@ -54,12 +72,13 @@ function services(overrides: Partial<ApiServices> = {}): ApiServices {
 }
 
 test("GraphQL exposes ruleset lifecycle and evaluation operations through services", async () => {
-  const app = await buildApp({ logger: false, services: services() });
+  const app = await buildApp({ logger: false, services: services(), ...authOptions() });
 
   try {
     const response = await app.inject({
       method: "POST",
       url: "/graphql",
+      headers: { authorization: "Bearer valid-test-token" },
       payload: {
         query: `
           mutation($definition: JSON!, $input: CreateRulesetInput!, $evaluation: EvaluateInput!) {
@@ -90,12 +109,13 @@ test("GraphQL exposes ruleset lifecycle and evaluation operations through servic
 });
 
 test("GraphQL exposes cursor-paginated rulesets", async () => {
-  const app = await buildApp({ logger: false, services: services() });
+  const app = await buildApp({ logger: false, services: services(), ...authOptions() });
 
   try {
     const response = await app.inject({
       method: "POST",
       url: "/graphql",
+      headers: { authorization: "Bearer valid-test-token" },
       payload: { query: "{ rulesets(first: 10, search: \"pricing\") { nodes { id key createdAt } pageInfo { hasNextPage endCursor } } }" },
     });
 
@@ -109,9 +129,43 @@ test("GraphQL exposes cursor-paginated rulesets", async () => {
   }
 });
 
+test("GraphQL denies unauthenticated requests and principals without permissions", async () => {
+  const unauthenticatedApp = await buildApp({ logger: false, services: services(), ...authOptions() });
+  const forbiddenApp = await buildApp({ logger: false, services: services(), ...authOptions(["rulesets:read"]) });
+
+  try {
+    const missingToken = await unauthenticatedApp.inject({
+      method: "POST",
+      url: "/graphql",
+      payload: { query: "{ rulesets { nodes { id } } }" },
+    });
+    assert.equal(missingToken.json().errors[0].extensions.code, "UNAUTHENTICATED");
+
+    const badToken = await unauthenticatedApp.inject({
+      method: "POST",
+      url: "/graphql",
+      headers: { authorization: "Bearer invalid-token" },
+      payload: { query: "{ rulesets { nodes { id } } }" },
+    });
+    assert.equal(badToken.json().errors[0].extensions.code, "UNAUTHENTICATED");
+
+    const forbidden = await forbiddenApp.inject({
+      method: "POST",
+      url: "/graphql",
+      headers: { authorization: "Bearer valid-test-token" },
+      payload: { query: 'mutation { publishRulesetVersion(versionId: "version-1") { id } }' },
+    });
+    assert.equal(forbidden.json().errors[0].extensions.code, "FORBIDDEN");
+  } finally {
+    await unauthenticatedApp.close();
+    await forbiddenApp.close();
+  }
+});
+
 test("GraphQL maps application errors to stable extensions", async () => {
   const app = await buildApp({
     logger: false,
+    ...authOptions(),
     services: services({
       rulesets: {
         ...services().rulesets,
@@ -126,6 +180,7 @@ test("GraphQL maps application errors to stable extensions", async () => {
     const response = await app.inject({
       method: "POST",
       url: "/graphql",
+      headers: { authorization: "Bearer valid-test-token" },
       payload: { query: "mutation { publishRulesetVersion(versionId: \"version-1\") { id } }" },
     });
 

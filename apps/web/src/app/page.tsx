@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Activity, ArrowRight, Blocks, Workflow } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
+import { getServerSession } from "@/lib/auth/session";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -27,7 +28,9 @@ const workspaces = [
   },
 ];
 
-export default function HomePage() {
+export default async function HomePage() {
+  const currentSession = await getServerSession().catch(() => null);
+
   return (
     <div className="min-h-screen">
       <header className="border-b border-border bg-background">
@@ -48,6 +51,20 @@ export default function HomePage() {
             <Link className="rounded-control px-osbre-sm py-osbre-xs text-osbre-body text-muted-foreground hover:bg-secondary hover:text-foreground" href="#evaluations">
               Evaluations
             </Link>
+            {currentSession ? (
+              <>
+                <span className="px-osbre-sm text-osbre-small text-muted-foreground">
+                  {currentSession.session.displayName ?? currentSession.session.subject}
+                </span>
+                <form action="/auth/logout" method="post">
+                  <Button size="sm" variant="outline" type="submit">Sign out</Button>
+                </form>
+              </>
+            ) : (
+              <Link className="rounded-control bg-primary px-osbre-md py-osbre-xs text-osbre-body font-medium text-primary-foreground hover:opacity-90" href="/auth/login">
+                Sign in
+              </Link>
+            )}
           </nav>
         </div>
       </header>

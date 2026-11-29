@@ -12,15 +12,15 @@
     "build": "tsc -p tsconfig.json",
     "dev": "tsx watch src/server.ts",
     "start": "node dist/src/server.js",
-    "test:unit": "node --import tsx --test test/app.test.ts test/application.test.ts test/core.test.ts test/graphql.test.ts",
+    "test:unit": "node --import tsx --test test/app.test.ts test/application.test.ts test/core.test.ts test/graphql.test.ts test/oidc.test.ts",
     "test": "pnpm test:coverage",
     "test:integration": "node --import tsx --test test/db-repository.integration.test.ts",
-    "test:coverage": "c8 --all --include=src/core/**/*.ts --exclude=src/core/types.ts --reporter=text --check-coverage --lines 100 --statements 100 --functions 100 --branches 100 node --import tsx --test test/app.test.ts test/application.test.ts test/core.test.ts test/graphql.test.ts",
+    "test:coverage": "c8 --all --include=src/core/**/*.ts --exclude=src/core/types.ts --reporter=text --check-coverage --lines 100 --statements 100 --functions 100 --branches 100 node --import tsx --test test/app.test.ts test/application.test.ts test/core.test.ts test/graphql.test.ts test/oidc.test.ts",
     "db:up": "docker compose -f ../../compose.yaml up -d postgres",
-    "db:down": "docker compose -f ../../compose.yaml down",
+    "db:down": "docker compose -f ../../compose.yaml stop postgres",
     "db:logs": "docker compose -f ../../compose.yaml logs -f postgres",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "drizzle-kit migrate",
+    "db:migrate": "tsx src/db/migrate.ts",
     "db:studio": "drizzle-kit studio"
   },
   "dependencies": {
@@ -28,6 +28,7 @@
     "drizzle-orm": "0.45.2",
     "fastify": "5.12.5",
     "graphql": "16.14.2",
+    "jose": "6.1.0",
     "mercurius": "16.10.0",
     "postgres": "3.4.9"
   },

@@ -6,7 +6,8 @@
     "node": ">=20.9"
   },
   "scripts": {
-    "dev": "pnpm --parallel --filter @osbre/api --filter @osbre/web dev",
+    "dev": "node scripts/local-dev.mjs",
+    "dev:apps": "pnpm --parallel --filter @osbre/api --filter @osbre/web dev",
     "dev:api": "pnpm --filter @osbre/api dev",
     "dev:web": "pnpm --filter @osbre/web dev",
     "build": "pnpm -r --if-present build",
@@ -20,6 +21,10 @@
     "db:logs": "pnpm --filter @osbre/api db:logs",
     "db:generate": "pnpm --filter @osbre/api db:generate",
     "db:migrate": "pnpm --filter @osbre/api db:migrate",
-    "db:studio": "pnpm --filter @osbre/api db:studio"
+    "db:studio": "pnpm --filter @osbre/api db:studio",
+    "identity:up": "docker compose -f compose.yaml up -d keycloak redis",
+    "identity:down": "docker compose -f compose.yaml stop keycloak redis",
+    "identity:logs": "docker compose -f compose.yaml logs -f keycloak redis",
+    "local:down": "docker compose -f compose.yaml down"
   }
 }
