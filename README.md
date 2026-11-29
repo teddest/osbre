@@ -2,26 +2,35 @@
 
 OSBRE is a pnpm workspace containing the GraphQL API and a Next.js console scaffold.
 
-## Requirements
+## Local development
+
+### Requirements
 
 - Node.js 20.9+
 - pnpm 10+
-- Docker and Docker Compose (for PostgreSQL and local Keycloak development)
+- Docker Desktop or Docker Engine with Docker Compose v2 running
+- Local ports available: `3000` (console), `5000` (API), `5432` (PostgreSQL), `6379` (Redis), and `8080` (Keycloak)
 
-## Quick start
+### Start the whole stack
 
-Start everything with one command:
+From the repository root, run:
 
 ```sh
 pnpm dev
 ```
 
-The launcher installs workspace dependencies if needed, creates missing local env files (or adds only missing defaults without overwriting existing values), starts PostgreSQL, Redis, and Keycloak, waits for readiness, applies database migrations, and runs the API and web console together. Press **Ctrl+C** to stop the apps and local containers.
+On first run, this command installs workspace dependencies if needed, creates `.env` and `apps/web/.env.local` when missing, starts PostgreSQL, Redis, and Keycloak, waits for the services, applies database migrations, then runs the API and web console. If an env file already exists, the launcher only adds missing example settings; it does not overwrite existing values. Review those files if you have custom local configuration.
 
-- API: `http://localhost:5000` (`/graphql`, `/livez`, `/readyz`)
-- Web console: `http://localhost:3000` (signed-out visitors land on the sign-in page; the dashboard requires an authenticated session)
-- Local Keycloak admin console: `http://localhost:8080` (master admin `admin` / `admin`); the OSBRE app realm is seeded with an `admin` user (`admin` / `admin`, `osbre-admin` role) for local sign-in. These credentials are development-only; see [`docs/authentication.md`](docs/authentication.md).
-- Use `pnpm local:down` to stop/remove containers manually after an interrupted run. PostgreSQL data remains in its Docker volume.
+- **Console:** `http://localhost:3000` — signed-out visits go to `/sign-in`; the dashboard requires an authenticated session.
+- **GraphQL API:** `http://localhost:5000/graphql`; health probes are at `/livez` and `/readyz`.
+- **Keycloak admin console:** `http://localhost:8080` — bootstrap admin `admin` / `admin` in the `master` realm.
+- **OSBRE app login:** use realm `osbre`, username `admin`, password `admin`; this seeded user has the `osbre-admin` role.
+
+The Keycloak clients (`osbre-web` and `osbre-api`), realm roles, and local sign-in user are imported from [`infra/keycloak/realm-import.json`](infra/keycloak/realm-import.json). All listed credentials are local-development-only. To use another issuer locally, set the matching OIDC values in `.env` and `apps/web/.env.local`; the app uses those configured values (the full local stack still starts Keycloak). See [`docs/authentication.md`](docs/authentication.md#configure-another-oidc-provider) for the provider setup checklist.
+
+Press **Ctrl+C** to stop the apps and local containers. PostgreSQL data is stored in a named Docker volume and survives container removal. Keycloak realm data lives in its disposable container; after `pnpm local:down`, the realm fixture is imported again on the next `pnpm dev`.
+
+If you only want to remove containers manually, run `pnpm local:down`. To re-import the Keycloak fixture while leaving other services running, run `docker compose rm -sf keycloak && pnpm identity:up`.
 
 ## Workspace commands
 

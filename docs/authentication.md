@@ -59,6 +59,8 @@ Use server-side environment/configuration values (never `NEXT_PUBLIC_` variables
 | `OIDC_ISSUER_URL` | Exact issuer URL; used for discovery and token issuer validation. |
 | `OIDC_WEB_CLIENT_ID` | Web console client identifier. |
 | `OIDC_WEB_CLIENT_SECRET` | Web confidential-client secret; secret manager in deployed environments. |
+| `OIDC_WEB_SCOPES` | Space-separated authorization scopes; defaults to `openid profile`. Must include `openid`. |
+| `OIDC_RESOURCE` | Optional RFC 8707 resource indicator sent on authorization requests. |
 | `OIDC_API_AUDIENCE` | Expected access-token audience for the GraphQL API. |
 | `OIDC_ALLOWED_ALGORITHMS` | Comma-separated JWT signing algorithms from the supported secure allow-list; defaults to `RS256,ES256`. |
 | `OIDC_PERMISSION_CLAIM` | Optional configured claim containing group/role values, if scopes alone are insufficient. |
@@ -69,6 +71,40 @@ Use server-side environment/configuration values (never `NEXT_PUBLIC_` variables
 | `SESSION_SECRET` | Base64url-encoded 32-byte AES-256-GCM key; source from a secret manager outside local development. |
 
 The API validates issuer/audience and permission-map configuration before listening. Web OIDC and Redis settings are validated when the corresponding auth route is used. There is no auth-disabled mode or anonymous fallback for protected GraphQL operations.
+
+## Configure another OIDC provider
+
+The app is not tied to Keycloak. Configure the provider using its standard issuer discovery document and the environment settings above; do not point `OIDC_ISSUER_URL` at the discovery document itself. The configured issuer must exactly match the `issuer` value in the provider metadata and tokens.
+
+1. **Register a confidential web client.** Enable OIDC Authorization Code flow and PKCE `S256`, and choose the `client_secret_basic` token-endpoint authentication method. Register the exact callback URI (`OIDC_REDIRECT_URI`, e.g. `https://console.example.com/auth/callback`) and post-logout URI (`OIDC_POST_LOGOUT_REDIRECT_URI`, e.g. `https://console.example.com/`). Do not enable implicit or password grants. The provider must support the standard `prompt=login` parameter used by the sign-in flow.
+2. **Configure an API/resource audience.** The API accepts signed JWT access tokens only (opaque access tokens/introspection are not supported). Configure the provider to issue the web client an access token whose `aud` includes `OIDC_API_AUDIENCE`, and publish signing keys through the discovery document's `jwks_uri`. Use an algorithm in `OIDC_ALLOWED_ALGORITHMS` (default `RS256,ES256`). If supported, the app sends `OIDC_RESOURCE` as the standard RFC 8707 `resource` parameter. Otherwise, configure the audience/resource as a default for this client in the provider.
+3. **Expose app permissions in the access token.** The app requests the scopes in `OIDC_WEB_SCOPES` (default `openid profile`; include `openid`). Add any provider-specific API scopes needed by your authorization policy. Configure the authorization server to include the granted scope names and/or a group/role claim in the **access token**, not only the ID token. If the provider requires refresh tokens, configure its policy and request the required scope (often `offline_access`) in `OIDC_WEB_SCOPES`; refresh tokens are retained encrypted in Redis for the session lifetime.
+4. **Map provider values to OSBRE permissions.** `OIDC_PERMISSION_CLAIM` is an optional dot-separated path to a string or array of strings in the access token. `OIDC_PERMISSION_MAP` maps scope/claim values to OSBRE permissions. Example:
+
+```dotenv
+# API environment (.env)
+OIDC_ISSUER_URL=https://identity.example.com/tenant
+OIDC_API_AUDIENCE=https://api.example.com/osbre
+OIDC_ALLOWED_ALGORITHMS=RS256
+OIDC_PERMISSION_CLAIM=groups
+OIDC_PERMISSION_MAP='{"osbre-admin":["rulesets:read","rulesets:write","rulesets:publish","rulesets:activate","evaluations:run","evaluations:read"],"osbre-reader":["rulesets:read","evaluations:read"]}'
+
+# Web environment (apps/web/.env.local)
+OIDC_ISSUER_URL=https://identity.example.com/tenant
+OIDC_WEB_CLIENT_ID=your-confidential-client-id
+OIDC_WEB_CLIENT_SECRET=load-from-your-secret-manager
+OIDC_WEB_SCOPES=openid profile offline_access
+OIDC_RESOURCE=https://api.example.com/osbre
+OIDC_REDIRECT_URI=https://console.example.com/auth/callback
+OIDC_POST_LOGOUT_REDIRECT_URI=https://console.example.com/
+OSBRE_API_URL=https://api.example.com
+SESSION_REDIS_URL=rediss://user:password@redis.example.com:6379
+# Generate a fresh 32-byte key with:
+# openssl rand -base64 32 | tr '+/' '-_' | tr -d '='
+SESSION_SECRET=replace-with-generated-base64url-key
+```
+
+Keep the issuer identical in API and web configuration, register the same exact redirect values at the provider, and use separate client secrets/session keys per environment. The web server must be able to reach discovery/token endpoints and the API must be able to reach the provider's JWKS URI. Production issuers and callbacks must use HTTPS; HTTP is allowed only for loopback development URLs. Never copy the local Keycloak client secret, bootstrap credentials, or example session key into another environment. After configuration, start the API and web app and verify a sign-in, an access token with the expected audience/permission claims, a permitted GraphQL operation, and a denied operation.
 
 ## Local development with Keycloak
 
