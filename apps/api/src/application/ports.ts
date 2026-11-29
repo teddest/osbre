@@ -50,6 +50,7 @@ export interface RulesetStore {
   createDraft(input: DraftRulesetInput): Promise<StoredRulesetVersion>;
   findRuleset(rulesetId: string): Promise<StoredRuleset | null>;
   findVersion(versionId: string): Promise<StoredRulesetVersion | null>;
+  findLatestVersion(rulesetId: string): Promise<StoredRulesetVersion | null>;
   findActiveVersion(rulesetId: string): Promise<StoredRulesetVersion | null>;
   listRulesets(input: { first: number; after?: RulesetCursor; search?: string }): Promise<StoredRulesetPage>;
   createDraftVersion(rulesetId: string, definition: unknown): Promise<StoredRulesetVersion>;

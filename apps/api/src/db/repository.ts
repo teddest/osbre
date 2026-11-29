@@ -73,6 +73,14 @@ export class DrizzleRulePersistence implements RulePersistence, RulesetStore, Ev
     return value === undefined ? null : mapVersion(value);
   }
 
+  async findLatestVersion(rulesetId: string): Promise<StoredRulesetVersion | null> {
+    const [value] = await this.database.select().from(rulesetVersions)
+      .where(eq(rulesetVersions.rulesetId, rulesetId))
+      .orderBy(desc(rulesetVersions.version))
+      .limit(1);
+    return value === undefined ? null : mapVersion(value);
+  }
+
   async findActiveVersion(rulesetId: string): Promise<StoredRulesetVersion | null> {
     const ruleset = await this.findRuleset(rulesetId);
     if (ruleset?.activeVersionId === null || ruleset === null) {

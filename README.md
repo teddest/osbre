@@ -19,9 +19,9 @@ From the repository root, run:
 pnpm dev
 ```
 
-On first run, this command installs workspace dependencies if needed, creates `.env` and `apps/web/.env.local` when missing, starts PostgreSQL, Redis, and Keycloak, waits for the services, applies database migrations, then runs the API and web console. If an env file already exists, the launcher only adds missing example settings; it does not overwrite existing values. Review those files if you have custom local configuration.
+On first run, this command installs workspace dependencies if needed, creates `.env` and `apps/web/.env.local` when missing, starts PostgreSQL, Redis, and Keycloak, waits for the services, applies database migrations, seeds example business rules, then runs the API and web console. If an env file already exists, the launcher only adds missing example settings; it does not overwrite existing values. Review those files if you have custom local configuration.
 
-- **Console:** `http://localhost:3000` — signed-out visits go to `/sign-in`; the dashboard requires an authenticated session.
+- **Console:** `http://localhost:3000` — signed-out visits go to `/sign-in`; browse seeded examples and create rulesets from the authenticated dashboard.
 - **GraphQL API:** `http://localhost:5000/graphql`; health probes are at `/livez` and `/readyz`.
 - **Keycloak admin console:** `http://localhost:8080` — bootstrap admin `admin` / `admin` in the `master` realm.
 - **OSBRE app login:** use realm `osbre`, username `admin`, password `admin`; this seeded user has the `osbre-admin` role.
@@ -44,6 +44,7 @@ pnpm test                # API core/unit coverage and web TypeScript check
 pnpm test:integration    # API persistence tests (requires PostgreSQL)
 pnpm db:up               # start PostgreSQL
 pnpm db:migrate           # apply API migrations
+pnpm seed:demo            # idempotently seed pricing, shipping, and expense rules
 pnpm db:studio            # open Drizzle Studio
 pnpm identity:up          # start local Keycloak
 pnpm identity:down        # stop local Keycloak and Redis
@@ -58,7 +59,13 @@ pnpm --filter @osbre/api build
 pnpm --filter @osbre/web build
 ```
 
-The Next.js UI is an initial overview shell, not a completed ruleset client. Its Rulesets and Evaluations sections are placeholders until GraphQL-backed workflows are implemented. OIDC authentication and operation-level permissions are enforced, but review deployment configuration, audit actor attribution, trace redaction, and data-level authorization before exposing the service publicly.
+The Next.js UI supports authenticated ruleset browsing, version details, validation, and draft creation. Evaluations remain a placeholder until their GraphQL-backed workflow is implemented. Local development seeds active examples for:
+
+- **Customer loyalty pricing:** 15% off gold-tier orders and 8% off silver-tier orders.
+- **Order shipping:** free standard shipping for subtotals of 75 or more; otherwise a 7.95 shipping rate.
+- **Expense approvals:** auto-approve below 1,000; request manager approval from 1,000 to 4,999; route 5,000 or more to an executive.
+
+`pnpm seed:demo` safely adds any missing examples to an existing local database. OIDC authentication and operation-level permissions are enforced, but review deployment configuration, audit actor attribution, trace redaction, and data-level authorization before exposing the service publicly.
 
 ## API
 

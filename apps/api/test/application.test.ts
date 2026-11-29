@@ -29,6 +29,11 @@ class MemoryPersistence implements RulePersistence {
 
   async findRuleset(rulesetId: string) { return this.rulesets.get(rulesetId) ?? null; }
   async findVersion(versionId: string) { return this.versions.get(versionId) ?? null; }
+  async findLatestVersion(rulesetId: string) {
+    return [...this.versions.values()]
+      .filter((version) => version.rulesetId === rulesetId)
+      .sort((left, right) => right.version - left.version)[0] ?? null;
+  }
   async findActiveVersion(rulesetId: string) {
     const ruleset = this.rulesets.get(rulesetId);
     return ruleset?.activeVersionId === null || ruleset === undefined ? null : this.versions.get(ruleset.activeVersionId) ?? null;
@@ -146,6 +151,7 @@ test("creates a new version and rolls back without mutating history", async () =
   const first = await service.publishVersion(draft.id);
   await service.activateVersion(first.id);
   const secondDraft = await service.createDraftVersion(draft.rulesetId, { ...definition, version: 2 });
+  assert.equal((await service.findLatestVersion(draft.rulesetId))?.id, secondDraft.id);
   const second = await service.publishVersion(secondDraft.id);
   await service.activateVersion(second.id);
   const rollback = await service.activateVersion(first.id);

@@ -37,6 +37,10 @@ export class RulesetService {
     return this.store.findVersion(versionId);
   }
 
+  async findLatestVersion(rulesetId: string) {
+    return this.store.findLatestVersion(rulesetId);
+  }
+
   async createDraftVersion(rulesetId: string, definition: unknown): Promise<StoredRulesetVersion> {
     const ruleset = await this.store.findRuleset(rulesetId);
     if (ruleset === null) {

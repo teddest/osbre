@@ -51,6 +51,7 @@ test("Drizzle persistence commits lifecycle changes and audit events atomically"
     const active = await service.activateVersion(published.id);
     assert.equal(active.status, "active");
     assert.equal((await persistence.findRuleset(rulesetId))?.activeVersionId, published.id);
+    assert.equal((await service.findLatestVersion(rulesetId))?.id, published.id);
 
     const auditRows = await database.db.select().from(auditEvents).where(eq(auditEvents.rulesetId, rulesetId));
     assert.deepEqual(auditRows.map((row) => row.eventType), ["rulesetVersionPublished", "rulesetVersionActivated"]);
