@@ -21,6 +21,8 @@ export function oidcSettings() {
   const clientSecret = process.env.OIDC_WEB_CLIENT_SECRET;
   const redirectUri = process.env.OIDC_REDIRECT_URI;
   const postLogoutRedirectUri = process.env.OIDC_POST_LOGOUT_REDIRECT_URI;
+  const requestedScopes = (process.env.OIDC_WEB_SCOPES ?? "openid profile").trim().split(/\s+/).filter(Boolean);
+  const resource = process.env.OIDC_RESOURCE?.trim();
   if (!issuerValue || !clientId || !clientSecret || !redirectUri || !postLogoutRedirectUri) {
     throw new Error("OIDC web-client settings are required");
   }
@@ -42,7 +44,23 @@ export function oidcSettings() {
   ) {
     throw new Error("OIDC issuer and redirect URIs must not contain credentials, query, or fragment components");
   }
-  return { issuer, clientId, clientSecret, redirectUri: callback.toString(), postLogoutRedirectUri: logoutRedirect.toString() };
+  if (!requestedScopes.includes("openid")) throw new Error("OIDC_WEB_SCOPES must include openid");
+  if (resource) {
+    try {
+      new URL(resource);
+    } catch {
+      throw new Error("OIDC_RESOURCE must be an absolute URI");
+    }
+  }
+  return {
+    issuer,
+    clientId,
+    clientSecret,
+    redirectUri: callback.toString(),
+    postLogoutRedirectUri: logoutRedirect.toString(),
+    requestedScopes,
+    ...(resource ? { resource } : {}),
+  };
 }
 
 export function getOidcConfiguration(): Promise<Configuration> {
@@ -87,7 +105,8 @@ export async function createLoginRequest() {
     client_id: settings.clientId,
     redirect_uri: settings.redirectUri,
     response_type: "code",
-    scope: "openid profile",
+    scope: settings.requestedScopes.join(" "),
+    ...(settings.resource ? { resource: settings.resource } : {}),
     prompt: "login",
     state,
     nonce,
