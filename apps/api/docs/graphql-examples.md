@@ -242,6 +242,8 @@ query GetRuleset($rulesetId: ID!) {
     name
     description
     activeVersionId
+    activeVersion { id version status }
+    latestVersion { id version status definition }
   }
 }
 ```

@@ -60,6 +60,8 @@ type Ruleset {
   name: String!
   description: String
   activeVersionId: ID
+  activeVersion: RulesetVersion
+  latestVersion: RulesetVersion
   createdAt: String!
 }
 
@@ -198,6 +200,21 @@ export function createResolvers(services?: ApiServices) {
       createdAt: (parent: { createdAt: Date | string }) => parent.createdAt instanceof Date
         ? parent.createdAt.toISOString()
         : parent.createdAt,
+      activeVersion: async (parent: { activeVersionId: string | null }) => {
+        if (!parent.activeVersionId) return null;
+        try {
+          return await requireServices(services).rulesets.findVersion(parent.activeVersionId);
+        } catch (error) {
+          throw toGraphQLError(error);
+        }
+      },
+      latestVersion: async (parent: { id: string }) => {
+        try {
+          return await requireServices(services).rulesets.findLatestVersion(parent.id);
+        } catch (error) {
+          throw toGraphQLError(error);
+        }
+      },
     },
     Query: {
       api: () => ({ name: "osbre-api", version: "0.1.0" }),

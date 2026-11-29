@@ -59,6 +59,7 @@ function services(overrides: Partial<ApiServices> = {}): ApiServices {
       findRuleset: async () => ({ id: "ruleset-1", key: "pricing", name: "Pricing", description: null, activeVersionId: version.id, createdAt: new Date("2026-01-01T00:00:00.000Z") }),
       listRulesets: async () => ({ nodes: [{ id: "ruleset-1", key: "pricing", name: "Pricing", description: null, activeVersionId: version.id, createdAt: new Date("2026-01-01T00:00:00.000Z") }], pageInfo: { hasNextPage: false, endCursor: null } }),
       findVersion: async () => version,
+      findLatestVersion: async () => version,
       createDraftVersion: async () => ({ ...version, status: "draft" }),
       publishVersion: async () => version,
       activateVersion: async () => ({ ...version, status: "active" }),
@@ -123,6 +124,39 @@ test("GraphQL exposes cursor-paginated rulesets", async () => {
     assert.deepEqual(response.json().data.rulesets, {
       nodes: [{ id: "ruleset-1", key: "pricing", createdAt: "2026-01-01T00:00:00.000Z" }],
       pageInfo: { hasNextPage: false, endCursor: null },
+    });
+  } finally {
+    await app.close();
+  }
+});
+
+test("GraphQL returns active and latest versions in ruleset details", async () => {
+  const app = await buildApp({ logger: false, services: services(), ...authOptions() });
+
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/graphql",
+      headers: { authorization: "Bearer valid-test-token" },
+      payload: {
+        query: `query($id: ID!) {
+          ruleset(id: $id) {
+            id key activeVersionId
+            activeVersion { id version status }
+            latestVersion { id version status definition }
+          }
+        }`,
+        variables: { id: "ruleset-1" },
+      },
+    });
+
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(response.json().data.ruleset, {
+      id: "ruleset-1",
+      key: "pricing",
+      activeVersionId: "version-1",
+      activeVersion: { id: "version-1", version: 1, status: "published" },
+      latestVersion: { id: "version-1", version: 1, status: "published", definition: version.definition },
     });
   } finally {
     await app.close();

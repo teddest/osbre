@@ -17,6 +17,7 @@ pnpm --filter @osbre/api dev
 pnpm --filter @osbre/api build
 pnpm --filter @osbre/api test
 pnpm --filter @osbre/api test:integration
+pnpm --filter @osbre/api seed:demo
 ```
 
 The development server listens on `http://localhost:5000` by default. Set `HOST` and
@@ -42,7 +43,9 @@ pnpm test:integration
 ```
 
 The initial schema includes rulesets, immutable ruleset versions, evaluation records, and
-audit events. The API's readiness probe checks PostgreSQL with `SELECT 1`.
+audit events. The API's readiness probe checks PostgreSQL with `SELECT 1`. `seed:demo` idempotently
+adds active examples for customer loyalty pricing, shipping eligibility, and expense approvals;
+`pnpm dev` runs it automatically after migrations.
 
 ## Core evaluator
 

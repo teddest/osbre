@@ -1,9 +1,9 @@
 import Link from "next/link";
-import { Activity, ArrowRight, Blocks, Workflow } from "lucide-react";
+import { Activity, ArrowRight, Blocks } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
-import { requireWebSession } from "@/lib/auth/dal";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { ConsoleHeader } from "@/components/console-header";
 import {
   Card,
   CardContent,
@@ -12,18 +12,19 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { requireWebSession } from "@/lib/auth/dal";
 
 const workspaces = [
   {
     id: "rulesets",
     title: "Rulesets",
-    description: "Browse immutable versions and prepare JSON rule definitions.",
+    description: "Browse business rules, validate definitions, and create versioned drafts.",
     icon: Blocks,
   },
   {
     id: "evaluations",
     title: "Evaluations",
-    description: "Run facts against a selected version and inspect the result.",
+    description: "Run facts against an active ruleset version and inspect the result.",
     icon: Activity,
   },
 ];
@@ -33,33 +34,7 @@ export default async function HomePage() {
 
   return (
     <div className="min-h-screen">
-      <header className="border-b border-border bg-background">
-        <div className="mx-auto flex min-h-16 max-w-7xl flex-wrap items-center justify-between gap-osbre-sm px-osbre-lg py-osbre-xs">
-          <Link aria-label="OSBRE Console home" className="inline-flex items-center gap-osbre-sm" href="/">
-            <span className="grid size-9 place-items-center rounded-control bg-primary text-primary-foreground">
-              <Workflow aria-hidden="true" className="size-4" />
-            </span>
-            <span className="flex flex-col leading-tight">
-              <span className="text-osbre-body font-semibold tracking-tight">OSBRE</span>
-              <span className="font-mono text-osbre-small text-muted-foreground">RULE WORKBENCH</span>
-            </span>
-          </Link>
-          <nav aria-label="Page sections" className="flex items-center gap-osbre-xs">
-            <Link className="rounded-control px-osbre-sm py-osbre-xs text-osbre-body text-muted-foreground hover:bg-secondary hover:text-foreground" href="#rulesets">
-              Rulesets
-            </Link>
-            <Link className="rounded-control px-osbre-sm py-osbre-xs text-osbre-body text-muted-foreground hover:bg-secondary hover:text-foreground" href="#evaluations">
-              Evaluations
-            </Link>
-            <span className="px-osbre-sm text-osbre-small text-muted-foreground">
-              {currentSession.session.displayName ?? currentSession.session.subject}
-            </span>
-            <form action="/auth/logout" method="post">
-              <Button size="sm" variant="outline" type="submit">Sign out</Button>
-            </form>
-          </nav>
-        </div>
-      </header>
+      <ConsoleHeader identity={currentSession.session.displayName ?? currentSession.session.subject} />
 
       <main className="mx-auto flex w-full max-w-7xl flex-col gap-osbre-2xl px-osbre-lg py-osbre-2xl">
         <section className="max-w-3xl space-y-osbre-xs">
@@ -68,11 +43,10 @@ export default async function HomePage() {
           </p>
           <div className="flex flex-wrap items-center gap-osbre-sm">
             <h1 className="text-osbre-heading font-semibold">Rules, clearly.</h1>
-            <Badge variant="outline">Scaffold</Badge>
+            <Badge variant="outline">Workbench</Badge>
           </div>
           <p className="max-w-2xl text-osbre-body text-muted-foreground">
-            A focused workspace for authoring versioned rules and understanding deterministic evaluations.
-            API-backed workflows are the next step.
+            Author versioned business rules and build confidence in deterministic decisions.
           </p>
         </section>
 
@@ -88,10 +62,21 @@ export default async function HomePage() {
               </CardHeader>
               <CardContent>
                 <CardFooter className="-mx-osbre-lg -mb-osbre-lg justify-between border-t border-border pt-osbre-md">
-                  <span className="font-mono text-osbre-small text-muted-foreground">Not connected</span>
-                  <Button disabled size="sm" variant="outline">
-                    Coming soon <ArrowRight aria-hidden="true" />
-                  </Button>
+                  {id === "rulesets" ? (
+                    <>
+                      <span className="font-mono text-osbre-small text-muted-foreground">API connected</span>
+                      <Link className={buttonVariants({ size: "sm", variant: "outline" })} href="/rulesets">
+                        Browse rulesets <ArrowRight aria-hidden="true" />
+                      </Link>
+                    </>
+                  ) : (
+                    <>
+                      <span className="font-mono text-osbre-small text-muted-foreground">Not connected</span>
+                      <Button disabled size="sm" variant="outline">
+                        Coming soon <ArrowRight aria-hidden="true" />
+                      </Button>
+                    </>
+                  )}
                 </CardFooter>
               </CardContent>
             </Card>
@@ -106,10 +91,10 @@ export default async function HomePage() {
               </p>
               <CardTitle>Built around the OSBRE API</CardTitle>
               <CardDescription>
-                The same-origin GraphQL proxy is ready. Rule definitions remain data-only, and the API owns validation and evaluation.
+                Ruleset browsing, validation, and draft creation use the authenticated GraphQL API.
               </CardDescription>
             </div>
-            <Badge variant="secondary">API workflows pending</Badge>
+            <Badge variant="secondary">Evaluations next</Badge>
           </CardContent>
         </Card>
       </main>

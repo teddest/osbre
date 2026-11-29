@@ -21,6 +21,7 @@
     "db:logs": "pnpm --filter @osbre/api db:logs",
     "db:generate": "pnpm --filter @osbre/api db:generate",
     "db:migrate": "pnpm --filter @osbre/api db:migrate",
+    "seed:demo": "pnpm --filter @osbre/api seed:demo",
     "db:studio": "pnpm --filter @osbre/api db:studio",
     "identity:up": "docker compose -f compose.yaml up -d keycloak redis",
     "identity:down": "docker compose -f compose.yaml stop keycloak redis",

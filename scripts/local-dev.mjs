@@ -121,6 +121,10 @@ async function main() {
   await run("pnpm", ["db:migrate"]);
   if (interrupted) throw new Error("Startup interrupted");
 
+  console.log("Seeding local business-rule examples...");
+  await run("pnpm", ["seed:demo"]);
+  if (interrupted) throw new Error("Startup interrupted");
+
   console.log("Starting API and web console. Press Ctrl+C to stop the apps and local containers.");
   appProcess = spawn("pnpm", ["dev:apps"], {
     cwd: root,
