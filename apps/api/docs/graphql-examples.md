@@ -3,13 +3,13 @@
 The OSBRE GraphQL endpoint is available at:
 
 ```text
-http://localhost:3000/graphql
+http://localhost:5000/graphql
 ```
 
 GraphiQL is available during development at:
 
 ```text
-http://localhost:3000/graphiql
+http://localhost:5000/graphiql
 ```
 
 The examples below use the v1 data-only rule AST. They assume the API is running and

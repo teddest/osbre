@@ -1,0 +1,78 @@
+# OSBRE API
+
+GraphQL-first API foundation for the Open Source Business Rules Engine (OSBRE).
+
+## Requirements
+
+- Node.js 20+
+- pnpm 10+
+- Docker and Docker Compose
+
+## Development
+
+Run workspace-level commands from the repository root (see the root README). For API-only tasks, use pnpm filters such as:
+
+```sh
+pnpm --filter @osbre/api dev
+pnpm --filter @osbre/api build
+pnpm --filter @osbre/api test
+pnpm --filter @osbre/api test:integration
+```
+
+The development server listens on `http://localhost:5000` by default. Set `HOST` and
+`PORT` to override the bind address. PostgreSQL runs in Docker and persists data in the
+`osbre-postgres-data` volume.
+
+Useful database commands:
+
+```sh
+pnpm db:logs
+pnpm db:studio
+pnpm db:down
+```
+
+The Docker daemon must be running before `pnpm db:up`. Drizzle migrations are committed
+under `drizzle/`; after changing `src/db/schema.ts`, generate a migration with
+`pnpm db:generate` and apply it with `pnpm db:migrate`.
+
+With PostgreSQL running and `DATABASE_URL` configured, run the repository integration tests:
+
+```sh
+pnpm test:integration
+```
+
+The initial schema includes rulesets, immutable ruleset versions, evaluation records, and
+audit events. The API's readiness probe checks PostgreSQL with `SELECT 1`.
+
+## Core evaluator
+
+The reference evaluator is a pure TypeScript module under `src/core/`. It validates a
+versioned data-only rule AST and implements deterministic match-resolve-act execution,
+commands, derived facts, retractions, structured traces, and safety limits. `pnpm
+test:coverage` enforces 100% lines, statements, branches, and functions for the pure
+core evaluator. Type-only declarations are excluded from runtime coverage.
+
+Application orchestration lives under `src/application/`. `RulesetService` handles draft,
+validation, publication, activation, rollback, and audit events. `EvaluationService` selects
+an active or explicit immutable version, runs the reference evaluator, and persists completed
+or failed evaluations through repository ports. `DrizzleRulePersistence` provides the
+PostgreSQL adapter.
+
+## Dependency policy
+
+The project uses exact dependency versions and configures pnpm to wait 72 hours before
+installing newly published package versions. This reduces exposure to packages that are
+published and quickly replaced or compromised. The policy is configured in `.npmrc` and
+recorded in `pnpm-lock.yaml`.
+
+## Initial endpoints
+
+- `GET /livez` — process liveness probe; always returns `200` while the server is running.
+- `GET /readyz` — readiness probe; returns `200` when dependencies are ready and `503` otherwise.
+- `POST /graphql` — initial GraphQL endpoint.
+- `GET /graphiql` — GraphiQL browser interface in non-production environments.
+
+The GraphQL API exposes transport metadata plus ruleset validation, draft creation,
+publication, activation, and reference evaluation operations through the application services.
+See [`docs/graphql-examples.md`](docs/graphql-examples.md) for complete queries, mutations,
+variables, and error responses.

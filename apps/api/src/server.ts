@@ -4,7 +4,7 @@ import { RulesetService } from "./application/ruleset-service.js";
 import { createDatabase, isDatabaseReady } from "./db/client.js";
 import { DrizzleRulePersistence } from "./db/repository.js";
 
-const port = Number.parseInt(process.env.PORT ?? "3000", 10);
+const port = Number.parseInt(process.env.PORT ?? "5000", 10);
 const host = process.env.HOST ?? "0.0.0.0";
 
 if (!Number.isInteger(port) || port < 1 || port > 65_535) {
