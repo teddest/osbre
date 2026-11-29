@@ -1,9 +1,11 @@
 import { GraphQLError, GraphQLScalarType, Kind, type ValueNode } from "graphql";
+import type { MercuriusContext } from "mercurius";
 import { EvaluationService } from "./application/evaluation-service.js";
 import { ApplicationError } from "./application/errors.js";
 import { RulesetService } from "./application/ruleset-service.js";
 import { RuleValidationError } from "./core/index.js";
 import type { EvaluationLimits, Fact, JsonValue, TraceMode } from "./core/index.js";
+import type { Principal } from "./auth/oidc.js";
 
 export interface ApiServices {
   rulesets: RulesetService;
@@ -159,6 +161,19 @@ function toGraphQLError(error: unknown): GraphQLError {
   return new GraphQLError("An unexpected error occurred", { extensions: { code: "INTERNAL_ERROR" } });
 }
 
+type AuthContext = MercuriusContext & {
+  principal?: Principal | null;
+};
+
+function requirePermission(context: AuthContext, permission: string): void {
+  if (!context.principal) {
+    throw new GraphQLError("Authentication is required", { extensions: { code: "UNAUTHENTICATED" } });
+  }
+  if (!context.principal.permissions.has(permission)) {
+    throw new GraphQLError("You do not have permission to perform this operation", { extensions: { code: "FORBIDDEN" } });
+  }
+}
+
 function requireServices(services: ApiServices | undefined): ApiServices {
   if (services === undefined) {
     throw new GraphQLError("Domain services are not configured", { extensions: { code: "SERVICE_UNAVAILABLE" } });
@@ -187,21 +202,24 @@ export function createResolvers(services?: ApiServices) {
     Query: {
       api: () => ({ name: "osbre-api", version: "0.1.0" }),
       health: () => ({ status: "ok" }),
-      ruleset: async (_parent: unknown, args: { id: string }) => {
+      ruleset: async (_parent: unknown, args: { id: string }, context: AuthContext) => {
+        requirePermission(context, "rulesets:read");
         try {
           return await requireServices(services).rulesets.findRuleset(args.id);
         } catch (error) {
           throw toGraphQLError(error);
         }
       },
-      rulesets: async (_parent: unknown, args: { first?: number | null; after?: string | null; search?: string | null }) => {
+      rulesets: async (_parent: unknown, args: { first?: number | null; after?: string | null; search?: string | null }, context: AuthContext) => {
+        requirePermission(context, "rulesets:read");
         try {
           return await requireServices(services).rulesets.listRulesets(args);
         } catch (error) {
           throw toGraphQLError(error);
         }
       },
-      evaluation: async (_parent: unknown, args: { id: string }) => {
+      evaluation: async (_parent: unknown, args: { id: string }, context: AuthContext) => {
+        requirePermission(context, "evaluations:read");
         try {
           return await requireServices(services).evaluations.findEvaluation(args.id);
         } catch (error) {
@@ -210,14 +228,16 @@ export function createResolvers(services?: ApiServices) {
       },
     },
     Mutation: {
-      createRuleset: async (_parent: unknown, args: { input: { key: string; name: string; description?: string; definition: unknown } }) => {
+      createRuleset: async (_parent: unknown, args: { input: { key: string; name: string; description?: string; definition: unknown } }, context: AuthContext) => {
+        requirePermission(context, "rulesets:write");
         try {
           return await requireServices(services).rulesets.createDraft(args.input);
         } catch (error) {
           throw toGraphQLError(error);
         }
       },
-      validateRuleset: (_parent: unknown, args: { definition: unknown }) => {
+      validateRuleset: (_parent: unknown, args: { definition: unknown }, context: AuthContext) => {
+        requirePermission(context, "rulesets:write");
         const issues = services?.rulesets.validate(args.definition) ?? [{
           path: "",
           code: "SERVICE_UNAVAILABLE",
@@ -225,14 +245,16 @@ export function createResolvers(services?: ApiServices) {
         }];
         return { valid: issues.length === 0, issues };
       },
-      publishRulesetVersion: async (_parent: unknown, args: { versionId: string }) => {
+      publishRulesetVersion: async (_parent: unknown, args: { versionId: string }, context: AuthContext) => {
+        requirePermission(context, "rulesets:publish");
         try {
           return await requireServices(services).rulesets.publishVersion(args.versionId);
         } catch (error) {
           throw toGraphQLError(error);
         }
       },
-      activateRulesetVersion: async (_parent: unknown, args: { versionId: string }) => {
+      activateRulesetVersion: async (_parent: unknown, args: { versionId: string }, context: AuthContext) => {
+        requirePermission(context, "rulesets:activate");
         try {
           return await requireServices(services).rulesets.activateVersion(args.versionId);
         } catch (error) {
@@ -246,7 +268,8 @@ export function createResolvers(services?: ApiServices) {
         facts: unknown;
         traceMode?: string | null;
         limits?: { maxFirings?: number | null; maxDerivedFacts?: number | null } | null;
-      } }) => {
+      } }, context: AuthContext) => {
+        requirePermission(context, "evaluations:run");
         try {
           if (!Array.isArray(args.input.facts)) {
             throw new GraphQLError("facts must be a JSON array", { extensions: { code: "BAD_USER_INPUT" } });

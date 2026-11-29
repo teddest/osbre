@@ -1,7 +1,5 @@
 import type { NextConfig } from "next";
 
-const apiOrigin = process.env.OSBRE_API_URL ?? "http://localhost:5000";
-
 const nextConfig: NextConfig = {
   turbopack: {
     rules: {
@@ -10,14 +8,6 @@ const nextConfig: NextConfig = {
         as: "*.css",
       },
     },
-  },
-  async rewrites() {
-    return [
-      {
-        source: "/graphql",
-        destination: new URL("/graphql", apiOrigin).toString(),
-      },
-    ];
   },
 };
 

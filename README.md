@@ -6,27 +6,29 @@ OSBRE is a pnpm workspace containing the GraphQL API and a Next.js console scaff
 
 - Node.js 20.9+
 - pnpm 10+
-- Docker and Docker Compose (for PostgreSQL-backed API development)
+- Docker and Docker Compose (for PostgreSQL and local Keycloak development)
 
 ## Quick start
 
+Start everything with one command:
+
 ```sh
-pnpm install
-cp .env.example .env
-cp apps/web/.env.example apps/web/.env.local
-pnpm db:up
-pnpm db:migrate
 pnpm dev
 ```
 
+The launcher installs workspace dependencies if needed, creates missing local env files (or adds only missing defaults without overwriting existing values), starts PostgreSQL, Redis, and Keycloak, waits for readiness, applies database migrations, and runs the API and web console together. Press **Ctrl+C** to stop the apps and local containers.
+
 - API: `http://localhost:5000` (`/graphql`, `/livez`, `/readyz`)
 - Web console: `http://localhost:3000`
-- The web app proxies its same-origin `/graphql` requests to the API. Set `OSBRE_API_URL` in `apps/web/.env.local` to use a different API origin.
+- Local Keycloak: `http://localhost:8080` (realm `osbre`; local-only admin defaults are `admin` / `admin`)
+- Create a local user in Keycloak and assign the `osbre-admin` or `osbre-reader` realm role; see [`docs/authentication.md`](docs/authentication.md).
+- Use `pnpm local:down` to stop/remove containers manually after an interrupted run. PostgreSQL data remains in its Docker volume.
 
 ## Workspace commands
 
 ```sh
-pnpm dev                 # API and web app
+pnpm dev                 # dependencies + migrations + API and web app
+pnpm dev:apps            # API and web app only (dependencies must already be up)
 pnpm dev:api             # API only
 pnpm dev:web             # web app only
 pnpm build               # build each workspace package
@@ -35,6 +37,10 @@ pnpm test:integration    # API persistence tests (requires PostgreSQL)
 pnpm db:up               # start PostgreSQL
 pnpm db:migrate           # apply API migrations
 pnpm db:studio            # open Drizzle Studio
+pnpm identity:up          # start local Keycloak
+pnpm identity:down        # stop local Keycloak and Redis
+pnpm identity:logs        # follow identity/session-store logs
+pnpm local:down           # stop/remove all local containers (keep database volume)
 ```
 
 The API package remains independently addressable with pnpm filters, for example:
@@ -44,7 +50,7 @@ pnpm --filter @osbre/api build
 pnpm --filter @osbre/web build
 ```
 
-The Next.js UI is an initial overview shell, not a completed ruleset client. Its Rulesets and Evaluations sections are placeholders until GraphQL-backed workflows are implemented. Keep it in a local or otherwise trusted environment; do not expose lifecycle operations publicly until API authorization and trace redaction are in place.
+The Next.js UI is an initial overview shell, not a completed ruleset client. Its Rulesets and Evaluations sections are placeholders until GraphQL-backed workflows are implemented. OIDC authentication and operation-level permissions are enforced, but review deployment configuration, audit actor attribution, trace redaction, and data-level authorization before exposing the service publicly.
 
 ## API
 
