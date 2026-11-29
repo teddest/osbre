@@ -13,6 +13,20 @@
       { "name": "osbre-reader" }
     ]
   },
+  "users": [
+    {
+      "username": "admin",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "OSBRE",
+      "lastName": "Admin",
+      "email": "admin@osbre.local",
+      "credentials": [
+        { "type": "password", "value": "admin", "temporary": false }
+      ],
+      "realmRoles": ["osbre-admin"]
+    }
+  ],
   "clients": [
     {
       "clientId": "osbre-web",

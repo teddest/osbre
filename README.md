@@ -19,9 +19,8 @@ pnpm dev
 The launcher installs workspace dependencies if needed, creates missing local env files (or adds only missing defaults without overwriting existing values), starts PostgreSQL, Redis, and Keycloak, waits for readiness, applies database migrations, and runs the API and web console together. Press **Ctrl+C** to stop the apps and local containers.
 
 - API: `http://localhost:5000` (`/graphql`, `/livez`, `/readyz`)
-- Web console: `http://localhost:3000`
-- Local Keycloak: `http://localhost:8080` (realm `osbre`; local-only admin defaults are `admin` / `admin`)
-- Create a local user in Keycloak and assign the `osbre-admin` or `osbre-reader` realm role; see [`docs/authentication.md`](docs/authentication.md).
+- Web console: `http://localhost:3000` (signed-out visitors land on the sign-in page; the dashboard requires an authenticated session)
+- Local Keycloak admin console: `http://localhost:8080` (master admin `admin` / `admin`); the OSBRE app realm is seeded with an `admin` user (`admin` / `admin`, `osbre-admin` role) for local sign-in. These credentials are development-only; see [`docs/authentication.md`](docs/authentication.md).
 - Use `pnpm local:down` to stop/remove containers manually after an interrupted run. PostgreSQL data remains in its Docker volume.
 
 ## Workspace commands

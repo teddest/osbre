@@ -1,4 +1,5 @@
 import {
+  allowInsecureRequests,
   authorizationCodeGrant,
   buildAuthorizationUrl,
   buildEndSessionUrl,
@@ -26,8 +27,12 @@ export function oidcSettings() {
   const issuer = new URL(issuerValue);
   const callback = new URL(redirectUri);
   const logoutRedirect = new URL(postLogoutRedirectUri);
+  const isLoopback = (url: URL) => ["localhost", "127.0.0.1", "::1", "[::1]"].includes(url.hostname);
   if (process.env.NODE_ENV === "production" && [issuer, callback, logoutRedirect].some((url) => url.protocol !== "https:")) {
     throw new Error("OIDC issuer and redirect URIs must use HTTPS in production");
+  }
+  if ([issuer, callback, logoutRedirect].some((url) => url.protocol === "http:" && !isLoopback(url))) {
+    throw new Error("HTTP OIDC URLs are permitted only on loopback hosts for local development");
   }
   if (
     [issuer, callback, logoutRedirect].some((url) => url.username || url.password || url.hash) ||
@@ -48,7 +53,21 @@ export function getOidcConfiguration(): Promise<Configuration> {
       settings.clientId,
       settings.clientSecret,
       ClientSecretBasic(settings.clientSecret),
-    );
+      settings.issuer.protocol === "http:" ? { execute: [allowInsecureRequests] } : undefined,
+    ).then((configuration) => {
+      const localHttpIssuer = settings.issuer.protocol === "http:";
+      const metadata = configuration.serverMetadata() as Record<string, unknown>;
+      const insecureEndpoints = Object.entries(metadata).filter(([name, value]) =>
+        (name.endsWith("_endpoint") || name === "jwks_uri") && typeof value === "string" && new URL(value).protocol !== "https:"
+      );
+      for (const [, endpoint] of insecureEndpoints) {
+        const endpointUrl = new URL(endpoint as string);
+        if (!localHttpIssuer || endpointUrl.protocol !== "http:" || !["localhost", "127.0.0.1", "::1", "[::1]"].includes(endpointUrl.hostname)) {
+          throw new Error("OIDC discovery returned an insecure non-local endpoint");
+        }
+      }
+      return configuration;
+    });
     configurationPromise = loading.catch((error: unknown) => {
       configurationPromise = undefined;
       throw error;
@@ -69,6 +88,7 @@ export async function createLoginRequest() {
     redirect_uri: settings.redirectUri,
     response_type: "code",
     scope: "openid profile",
+    prompt: "login",
     state,
     nonce,
     code_challenge: codeChallenge,
