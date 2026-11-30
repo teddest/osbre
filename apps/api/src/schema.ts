@@ -146,6 +146,8 @@ type Query {
 
 type Mutation {
   createRuleset(input: CreateRulesetInput!): RulesetVersion!
+  createRulesetDraft(rulesetId: ID!, definition: JSON!): RulesetVersion!
+  updateDraftRulesetVersion(versionId: ID!, definition: JSON!): RulesetVersion!
   validateRuleset(definition: JSON!): ValidationResult!
   publishRulesetVersion(versionId: ID!): RulesetVersion!
   activateRulesetVersion(versionId: ID!): RulesetVersion!
@@ -249,6 +251,22 @@ export function createResolvers(services?: ApiServices) {
         requirePermission(context, "rulesets:write");
         try {
           return await requireServices(services).rulesets.createDraft(args.input);
+        } catch (error) {
+          throw toGraphQLError(error);
+        }
+      },
+      createRulesetDraft: async (_parent: unknown, args: { rulesetId: string; definition: unknown }, context: AuthContext) => {
+        requirePermission(context, "rulesets:write");
+        try {
+          return await requireServices(services).rulesets.createDraftVersion(args.rulesetId, args.definition);
+        } catch (error) {
+          throw toGraphQLError(error);
+        }
+      },
+      updateDraftRulesetVersion: async (_parent: unknown, args: { versionId: string; definition: unknown }, context: AuthContext) => {
+        requirePermission(context, "rulesets:write");
+        try {
+          return await requireServices(services).rulesets.updateDraftVersion(args.versionId, args.definition);
         } catch (error) {
           throw toGraphQLError(error);
         }

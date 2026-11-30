@@ -1,4 +1,4 @@
-import { assertValidRuleSet, validateRuleSet, type RuleSet } from "../core/index.js";
+import { assertValidRuleSet, RuleValidationError, validateRuleSet, type RuleSet } from "../core/index.js";
 import { ApplicationError } from "./errors.js";
 import { decodeCursor, encodeCursor, normalizePageSize } from "./pagination.js";
 import type { DraftRulesetInput, RulesetStore, StoredRulesetVersion } from "./ports.js";
@@ -47,7 +47,47 @@ export class RulesetService {
       throw new ApplicationError("RULESET_NOT_FOUND", `Ruleset '${rulesetId}' was not found`);
     }
 
-    return this.store.createDraftVersion(rulesetId, definition);
+    const latest = await this.store.findLatestVersion(rulesetId);
+    const nextVersion = (latest?.version ?? 0) + 1;
+    const nextDefinition = typeof definition === "object" && definition !== null && !Array.isArray(definition)
+      ? { ...definition, version: nextVersion }
+      : definition;
+    const issues = this.validate(nextDefinition);
+    if (issues.length > 0) {
+      throw new RuleValidationError(issues);
+    }
+
+    return this.store.createDraftVersion(rulesetId, nextDefinition);
+  }
+
+  async updateDraftVersion(versionId: string, definition: unknown): Promise<StoredRulesetVersion> {
+    const version = await this.requireVersion(versionId);
+    if (version.status !== "draft") {
+      throw new ApplicationError(
+        "RULESET_VERSION_NOT_EDITABLE",
+        `Ruleset version '${versionId}' can only be changed while it is a draft`,
+      );
+    }
+
+    const issues = this.validate(definition);
+    if (issues.length > 0) {
+      throw new RuleValidationError(issues);
+    }
+
+    const updated = await this.store.updateDraftVersion(versionId, definition, {
+      rulesetId: version.rulesetId,
+      eventType: "rulesetDraftUpdated",
+      subjectType: "rulesetVersion",
+      subjectId: versionId,
+      details: { version: version.version },
+    });
+    if (updated === null) {
+      throw new ApplicationError(
+        "RULESET_VERSION_NOT_EDITABLE",
+        `Ruleset version '${versionId}' is no longer a draft`,
+      );
+    }
+    return updated;
   }
 
   async publishVersion(versionId: string): Promise<StoredRulesetVersion> {
