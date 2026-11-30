@@ -1,0 +1,10 @@
+[
+  {
+    "id": "customer-1",
+    "type": "customer",
+    "data": {
+      "id": "customer-1",
+      "tier": "gold"
+    }
+  }
+]

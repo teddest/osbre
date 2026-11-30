@@ -151,6 +151,7 @@ type Mutation {
   validateRuleset(definition: JSON!): ValidationResult!
   publishRulesetVersion(versionId: ID!): RulesetVersion!
   activateRulesetVersion(versionId: ID!): RulesetVersion!
+  previewRuleset(definition: JSON!, facts: JSON!, traceMode: String): EvaluationResult!
   evaluate(input: EvaluateInput!): EvaluationResult!
 }
 `;
@@ -292,6 +293,21 @@ export function createResolvers(services?: ApiServices) {
         requirePermission(context, "rulesets:activate");
         try {
           return await requireServices(services).rulesets.activateVersion(args.versionId);
+        } catch (error) {
+          throw toGraphQLError(error);
+        }
+      },
+      previewRuleset: async (_parent: unknown, args: { definition: unknown; facts: unknown; traceMode?: string | null }, context: AuthContext) => {
+        requirePermission(context, "rulesets:write");
+        try {
+          if (!Array.isArray(args.facts)) {
+            throw new GraphQLError("facts must be a JSON array", { extensions: { code: "BAD_USER_INPUT" } });
+          }
+          return requireServices(services).evaluations.preview({
+            definition: args.definition,
+            facts: args.facts as Fact[],
+            traceMode: (args.traceMode ?? undefined) as TraceMode | undefined,
+          });
         } catch (error) {
           throw toGraphQLError(error);
         }

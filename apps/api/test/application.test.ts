@@ -170,6 +170,16 @@ test("creates a new version and rolls back without mutating history", async () =
   assert.equal((await persistence.findVersion(first.id))?.status, "active");
 });
 
+test("previews an unsaved ruleset without storing an evaluation", async () => {
+  const persistence = new MemoryPersistence();
+  const evaluations = new EvaluationService(persistence, persistence);
+
+  const preview = evaluations.preview({ definition, facts });
+  assert.equal(preview.status, "completed");
+  assert.equal(preview.commands[0]?.type, "welcome");
+  assert.equal(persistence.evaluations.size, 0);
+});
+
 test("saves changes to drafts and locks them after publishing", async () => {
   const persistence = new MemoryPersistence();
   const rulesets = new RulesetService(persistence);

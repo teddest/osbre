@@ -58,6 +58,21 @@ export class EvaluationService {
     }
   }
 
+  preview(input: {
+    definition: unknown;
+    facts: Fact[];
+    traceMode?: TraceMode;
+    limits?: Partial<EvaluationLimits>;
+  }): EvaluationResult {
+    return evaluateReference({
+      evaluationId: `preview-${randomUUID()}`,
+      ruleset: input.definition as RuleSet,
+      facts: input.facts,
+      traceMode: input.traceMode,
+      limits: input.limits,
+    });
+  }
+
   async findEvaluation(evaluationId: string) {
     const evaluation = await this.evaluations.findEvaluation(evaluationId);
     if (evaluation === null) {

@@ -8,7 +8,16 @@ import { GraphQLRequestError, requestGraphQL, type ValidationIssue } from "@/lib
 export interface DraftSaveState {
   status: "idle" | "valid" | "saved" | "invalid" | "error";
   message?: string;
+  savedDefinition?: string;
   issues: ValidationIssue[];
+}
+
+export interface DraftPreviewState {
+  status: "idle" | "complete" | "error";
+  message?: string;
+  commands: Array<{ type: string; payload: unknown; ruleId: string }>;
+  firedRuleCount: number;
+  limited: boolean;
 }
 
 const validateMutation = `
@@ -23,11 +32,83 @@ const createDraftMutation = `
   }
 `;
 
+const previewMutation = `
+  mutation PreviewRuleset($definition: JSON!, $facts: JSON!, $traceMode: String) {
+    previewRuleset(definition: $definition, facts: $facts, traceMode: $traceMode) {
+      status terminationReason commands metrics
+    }
+  }
+`;
+
 const updateMutation = `
   mutation UpdateDraft($versionId: ID!, $definition: JSON!) {
     updateDraftRulesetVersion(versionId: $versionId, definition: $definition) { id version status }
   }
 `;
+
+export async function previewDraft(
+  _previousState: DraftPreviewState,
+  formData: FormData,
+): Promise<DraftPreviewState> {
+  let definition: unknown;
+  let facts: unknown;
+  try {
+    definition = JSON.parse(String(formData.get("definition") ?? ""));
+    facts = JSON.parse(String(formData.get("facts") ?? ""));
+    if (!Array.isArray(facts)) throw new Error("Facts must be a list.");
+  } catch {
+    return { status: "error", message: "The sample details could not be read. Check the values and try again.", commands: [], firedRuleCount: 0, limited: false };
+  }
+
+  const { session } = await requireWebSession();
+  try {
+    const response = await requestGraphQL<{
+      previewRuleset: {
+        status: string;
+        terminationReason: string;
+        commands: Array<{ type: string; payload: unknown; ruleId: string }>;
+        metrics: { firedRuleCount: number };
+      };
+    }>(session, previewMutation, { definition, facts, traceMode: "summary" });
+    return {
+      status: "complete",
+      message: response.previewRuleset.status === "limited"
+        ? "The test reached a safety limit. Review the rule behavior before publishing."
+        : "Test complete. This preview does not change the active ruleset.",
+      commands: response.previewRuleset.commands,
+      firedRuleCount: response.previewRuleset.metrics.firedRuleCount,
+      limited: response.previewRuleset.status === "limited",
+    };
+  } catch (error) {
+    return {
+      status: "error",
+      message: error instanceof GraphQLRequestError && error.code === "FORBIDDEN"
+        ? "You do not have permission to test this ruleset."
+        : error instanceof GraphQLRequestError
+          ? error.message
+          : "Could not run this test. Check your connection and try again.",
+      commands: [],
+      firedRuleCount: 0,
+      limited: false,
+    };
+  }
+}
+
+export async function publishDraft(rulesetId: string, versionId: string, _formData: FormData): Promise<never> {
+  void _formData;
+  const { session } = await requireWebSession();
+  await requestGraphQL(session, `mutation PublishDraft($versionId: ID!) { publishRulesetVersion(versionId: $versionId) { id status } }`, { versionId });
+  revalidatePath(`/rulesets/${rulesetId}`);
+  redirect(`/rulesets/${rulesetId}`);
+}
+
+export async function activateVersion(rulesetId: string, versionId: string, _formData: FormData): Promise<never> {
+  void _formData;
+  const { session } = await requireWebSession();
+  await requestGraphQL(session, `mutation ActivateVersion($versionId: ID!) { activateRulesetVersion(versionId: $versionId) { id status } }`, { versionId });
+  revalidatePath(`/rulesets/${rulesetId}`);
+  redirect(`/rulesets/${rulesetId}`);
+}
 
 export async function startDraft(rulesetId: string, definition: unknown, _formData: FormData): Promise<never> {
   void _formData;
@@ -86,5 +167,10 @@ export async function saveDraft(
   }
 
   revalidatePath(`/rulesets/${rulesetId}`);
-  return { status: "saved", message: "Draft saved. Your changes are ready for review.", issues: [] };
+  return {
+    status: "saved",
+    message: "Draft saved. Your changes are ready for review.",
+    savedDefinition: JSON.stringify(definition),
+    issues: [],
+  };
 }

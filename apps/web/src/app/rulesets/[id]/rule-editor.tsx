@@ -6,7 +6,8 @@ import { Braces, CircleAlert, CircleCheck, LoaderCircle, Plus, Trash2 } from "lu
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { saveDraft, startDraft, type DraftSaveState } from "./actions";
+import { activateVersion, publishDraft, saveDraft, startDraft, type DraftSaveState } from "./actions";
+import { DraftTester } from "./draft-tester";
 
 interface RuleDraft {
   id: string;
@@ -203,6 +204,8 @@ export function RuleEditor({
     () => editable && allSupported ? buildDefinition(parsed, rules) : parsed,
     [allSupported, editable, parsed, rules],
   );
+  const [initialDefinition] = useState(() => JSON.stringify(output));
+  const isDirty = JSON.stringify(output) !== (state.savedDefinition ?? initialDefinition);
   const [reviewOpen, setReviewOpen] = useState(false);
   const reviewDialogRef = useRef<HTMLDialogElement>(null);
 
@@ -376,9 +379,16 @@ export function RuleEditor({
                   ? "These rules are live. Here’s what they mean in everyday language."
                   : "This version is locked. Start a new draft to safely make changes without affecting the live version."}
               </p>
-              <form action={startDraft.bind(null, rulesetId, definition)}>
-                <Button type="submit"><Plus aria-hidden="true" /> Start a new draft</Button>
-              </form>
+              <div className="flex flex-wrap gap-osbre-sm">
+                {(status === "published" || status === "retired") && (
+                  <form action={activateVersion.bind(null, rulesetId, versionId)}>
+                    <Button type="submit">Activate version</Button>
+                  </form>
+                )}
+                <form action={startDraft.bind(null, rulesetId, definition)}>
+                  <Button type="submit" variant="outline"><Plus aria-hidden="true" /> Start a new draft</Button>
+                </form>
+              </div>
             </div>
 
             <div className="space-y-osbre-sm">
@@ -410,6 +420,31 @@ export function RuleEditor({
           </CardContent>
         )}
       </Card>
+
+      {editable && (
+        <>
+          {allSupported && rules.length > 0 ? (
+            <DraftTester definition={output} rules={rules} />
+          ) : (
+            <Card>
+              <CardHeader><CardTitle>Test this draft</CardTitle><CardDescription>Testing is available after the rule fields use a supported form format.</CardDescription></CardHeader>
+            </Card>
+          )}
+          <Card>
+            <CardContent className="flex flex-wrap items-center justify-between gap-osbre-md py-osbre-lg">
+              <div className="space-y-osbre-xxs">
+                <p className="font-medium">Ready to publish?</p>
+                <p className="text-osbre-small text-muted-foreground">
+                  {isDirty ? "Save your latest edits before publishing this version." : "Publishing locks this version. You can activate it separately when it’s ready to go live."}
+                </p>
+              </div>
+              <form action={publishDraft.bind(null, rulesetId, versionId)}>
+                <Button disabled={isDirty || pending} type="submit">Publish draft</Button>
+              </form>
+            </CardContent>
+          </Card>
+        </>
+      )}
 
       <dialog
         aria-labelledby="json-review-title"
