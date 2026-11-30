@@ -147,6 +147,20 @@ Variables:
 
 `hitPolicy: "first"` selects the first matching row in table order. `hitPolicy: "collect"` emits commands for all matching rows. Column operators use the same v1 comparison operators as rule conditions, and command payloads support the usual `$path` templates. Table definitions are persisted as decision tables and compiled to the reference evaluator’s rule AST when previewed or evaluated.
 
+The console imports and exports the native JSON format and provides a separate, spreadsheet-friendly CSV view (`.csv`; `.xlsx` workbooks are not supported). CSV is a flat header-and-rows matrix with no metadata preamble. `greaterThanOrEqual`/`lessThanOrEqual` inputs use `_min`/`_max`, strict ranges use `_min_exclusive`/`_max_exclusive`, and output payload fields become separate columns. Ambiguous input/output headers use `input:`/`output:` prefixes. For example:
+
+```csv
+customer_tier,order_total_min,order_total_max,is_express,discount_pct,free_shipping
+VIP,0,,*,20,TRUE
+STANDARD,100,,FALSE,10,TRUE
+STANDARD,50,99.99,FALSE,5,FALSE
+STANDARD,0,49.99,*,0,FALSE
+```
+
+A blank or `*` input cell is a wildcard. Plain text, numeric/boolean JSON literals, and `{{binding.path}}` path templates are supported; complex nested output values are JSON-encoded in their own cell. Input headers ending in `_min`, `_max`, `_min_exclusive`, `_max_exclusive`, `_not_equals`, `_in`, or `_contains` set the comparison operator. Plain headers such as `is_express` and `customer_tier` are inferred as inputs; other headers become outputs. Prefix ambiguous headers with `input:` or `output:` to choose explicitly. A `command_type` column is included only when rows emit different command types; otherwise the current draft’s command type (or `decisionResult` for a new table) is used on import. CSV is intended for spreadsheet editing and is not a lossless archive: table/version IDs are taken from the current draft (or defaults for a new table), row IDs are regenerated, and hit policy/fact binding come from the current draft or defaults. Use JSON export for an exact round-trip. CSV parsing supports standard quoting and embedded commas, quotes, and line breaks.
+
+Export downloads the complete table definition; import validates JSON or CSV before replacing the current draft. Imported changes are not persisted until the draft is saved.
+
 ## Create a draft ruleset
 
 Creating a ruleset creates its first draft version. Drafts are not eligible for evaluation.

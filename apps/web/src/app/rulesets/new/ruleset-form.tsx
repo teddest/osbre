@@ -1,11 +1,12 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useRef, useState, type ChangeEvent } from "react";
 import Link from "next/link";
-import { ArrowLeft, Check, CircleAlert, CircleCheck, LoaderCircle } from "lucide-react";
+import { ArrowLeft, Check, CircleAlert, CircleCheck, LoaderCircle, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { submitRuleset, type RulesetFormState } from "./actions";
+import { parseDecisionTableCsv } from "../[id]/decision-table-csv";
 
 const STARTER_DEFINITION = JSON.stringify({
   id: "starter-ruleset",
@@ -54,6 +55,42 @@ export function RulesetForm() {
   const [key, setKey] = useState("");
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
+  const [importFeedback, setImportFeedback] = useState<{ kind: "success" | "error"; message: string } | null>(null);
+  const importInputRef = useRef<HTMLInputElement>(null);
+
+  function handleImportFile(event: ChangeEvent<HTMLInputElement>) {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file) return;
+    if (file.size > 500_000) {
+      setImportFeedback({ kind: "error", message: "Keep decision table files under 500 KB." });
+      return;
+    }
+    const isCsv = file.name.toLowerCase().endsWith(".csv") || file.type === "text/csv";
+    void file.text().then((contents) => {
+      let parsed: unknown;
+      try {
+        parsed = isCsv
+          ? parseDecisionTableCsv(contents, { factType: "order", binding: "order", commandType: "decisionResult" })
+          : JSON.parse(contents) as unknown;
+      } catch (error) {
+        setImportFeedback({ kind: "error", message: error instanceof Error ? error.message : isCsv ? "This file is not valid decision-table CSV." : "This file is not valid JSON." });
+        return;
+      }
+      if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed) || (parsed as Record<string, unknown>).kind !== "decisionTable") {
+        setImportFeedback({ kind: "error", message: "Choose a native decision table JSON or CSV file." });
+        return;
+      }
+      setDefinition(JSON.stringify(parsed, null, 2));
+      setImportFeedback({
+        kind: "success",
+        message: isCsv
+          ? "CSV loaded. Input columns were inferred from header names; other columns become outputs. Review the generated table and validate before creating the draft."
+          : "Decision table loaded. Validate it before creating the draft.",
+      });
+    }).catch(() => setImportFeedback({ kind: "error", message: "Could not read this file. Try exporting it again and retry." }));
+  }
 
   return (
     <div className="mx-auto w-full max-w-5xl space-y-osbre-lg">
@@ -126,11 +163,20 @@ export function RulesetForm() {
                 Start with a rule or decision-table template, or replace it with JSON. The ruleset key, version, and operator version are set automatically.
               </CardDescription>
             </div>
-            <Button onClick={() => setDefinition(DECISION_TABLE_STARTER)} type="button" variant="outline">
-              Use decision table starter
-            </Button>
+            <div className="flex flex-wrap gap-osbre-xs">
+              <input accept=".json,.csv,application/json,text/csv" aria-label="Import decision table file" className="sr-only" onChange={handleImportFile} ref={importInputRef} type="file" />
+              <Button disabled={pending} onClick={() => importInputRef.current?.click()} type="button" variant="outline"><Upload aria-hidden="true" /> Import file</Button>
+              <Button disabled={pending} onClick={() => { setDefinition(DECISION_TABLE_STARTER); setImportFeedback(null); }} type="button" variant="outline">
+                Use decision table starter
+              </Button>
+            </div>
           </CardHeader>
           <CardContent className="space-y-osbre-md">
+            {importFeedback && (
+              <p aria-live="polite" className={importFeedback.kind === "success" ? "rounded-control border border-osbre-link/30 bg-osbre-link-soft/40 p-osbre-md text-osbre-body" : "rounded-control border border-osbre-error/30 bg-osbre-error/5 p-osbre-md text-osbre-body"} role={importFeedback.kind === "error" ? "alert" : "status"}>
+                {importFeedback.message}
+              </p>
+            )}
             <label className="grid gap-osbre-xxs text-osbre-body font-medium">
               JSON definition
               <textarea

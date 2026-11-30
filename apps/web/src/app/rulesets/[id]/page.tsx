@@ -8,12 +8,17 @@ import { ConsoleHeader } from "@/components/console-header";
 import { requireWebSession } from "@/lib/auth/dal";
 import { requestGraphQL } from "@/lib/api/graphql";
 import { RuleEditor } from "./rule-editor";
+import { DecisionTableExportButtons } from "./decision-table-export";
 
 interface RulesetVersion {
   id: string;
   version: number;
   status: string;
   definition: unknown;
+}
+
+function isDecisionTableDefinition(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value) && (value as Record<string, unknown>).kind === "decisionTable";
 }
 
 interface RulesetDetails {
@@ -30,7 +35,7 @@ const detailQuery = `
   query GetRuleset($id: ID!) {
     ruleset(id: $id) {
       id key name description createdAt
-      activeVersion { id version status }
+      activeVersion { id version status definition }
       latestVersion { id version status definition }
     }
   }
@@ -108,7 +113,19 @@ export default async function RulesetDetailsPage({
                   <div className="space-y-osbre-xxs"><CardDescription>Live version</CardDescription><CardTitle>{ruleset.activeVersion ? `Version ${ruleset.activeVersion.version}` : "Not active"}</CardTitle></div>
                   <CircleDot aria-hidden="true" className="size-5 text-muted-foreground" />
                 </CardHeader>
-                <CardContent><p className="text-osbre-small text-muted-foreground">{ruleset.activeVersion ? "Used for evaluations that select this ruleset." : "Publish and activate a version before using it in evaluations."}</p></CardContent>
+                <CardContent className="space-y-osbre-sm">
+                  <p className="text-osbre-small text-muted-foreground">{ruleset.activeVersion ? "Used for evaluations that select this ruleset." : "Publish and activate a version before using it in evaluations."}</p>
+                  {ruleset.activeVersion
+                    && ruleset.latestVersion?.id !== ruleset.activeVersion.id
+                    && isDecisionTableDefinition(ruleset.activeVersion.definition) && (
+                    <DecisionTableExportButtons
+                      definition={ruleset.activeVersion.definition}
+                      id={ruleset.key}
+                      labelPrefix={`Export active v${ruleset.activeVersion.version}`}
+                      version={ruleset.activeVersion.version}
+                    />
+                  )}
+                </CardContent>
               </Card>
               <Card>
                 <CardHeader className="flex flex-row items-center justify-between gap-osbre-sm">

@@ -73,6 +73,63 @@ test("signs in, evaluates loan underwriting facts, and reads the persisted trace
   const tableJsonDialog = page.getByRole("dialog", { name: "Review decision table JSON" });
   await expect(tableJsonDialog).toContainText('"kind": "decisionTable"');
   await tableJsonDialog.getByRole("button", { name: "Close" }).click();
+
+  const exportPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export JSON" }).click();
+  const exportedFile = await exportPromise;
+  expect(exportedFile.suggestedFilename()).toBe(`${tableKey}-v1.json`);
+  const exportedPath = await exportedFile.path();
+  expect(exportedPath).toBeTruthy();
+  const exportedTable = JSON.parse(await readFile(exportedPath!, "utf8")) as Record<string, unknown>;
+  const exportedRows = exportedTable.rows as Array<Record<string, unknown>>;
+  exportedRows[0]!.commandType = "freeShippingImported";
+  await page.getByLabel("Import decision table file").setInputFiles({
+    name: "shipping-table.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(exportedTable)),
+  });
+  await expect(page.getByText(/Decision table JSON imported and validated/)).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Row 1 command type" })).toHaveValue("freeShippingImported");
+
+  const csvDownloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export CSV" }).click();
+  const csvDownload = await csvDownloadPromise;
+  expect(csvDownload.suggestedFilename()).toBe(`${tableKey}-v1.csv`);
+  const csvPath = await csvDownload.path();
+  expect(csvPath).toBeTruthy();
+  const csvContents = await readFile(csvPath!, "utf8");
+  expect(csvContents.split(/\r?\n/)[0]).toContain("subtotal_min");
+  expect(csvContents).not.toContain("#meta");
+  await page.getByLabel("Import decision table file").setInputFiles({
+    name: "shipping-table.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from(csvContents),
+  });
+  await expect(page.getByText(/CSV imported using this draft/)).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Row 1 command type" })).toHaveValue("freeShippingImported");
+
+  const spreadsheetCsv = [
+    "customer_tier,order_total_min,order_total_max,is_express,discount_pct,free_shipping",
+    "VIP,0,,*,20,TRUE",
+    "STANDARD,100,,FALSE,10,TRUE",
+    "STANDARD,50,99.99,FALSE,5,FALSE",
+    "STANDARD,0,49.99,*,0,FALSE",
+  ].join("\r\n");
+  await page.getByLabel("Import decision table file").setInputFiles({
+    name: "shipping_decisions.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from(spreadsheetCsv),
+  });
+  await expect(page.getByText(/CSV imported using this draft/)).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Row 4 command type" })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Row 1, customer_tier" })).toHaveValue("VIP");
+  await page.getByLabel("Import decision table file").setInputFiles({
+    name: "shipping-table.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from(csvContents),
+  });
+  await expect(page.getByRole("textbox", { name: "Row 1 command type" })).toHaveValue("freeShippingImported");
+
   await page.getByRole("combobox", { name: "Hit policy" }).click();
   await page.getByRole("option", { name: "All matching rows" }).click();
   await page.getByRole("textbox", { name: "Row 1 command type" }).fill("freeShippingUpdated");
@@ -82,7 +139,18 @@ test("signs in, evaluates loan underwriting facts, and reads the persisted trace
   await page.getByRole("button", { name: "Save draft" }).click();
   await expect(page.getByRole("button", { name: "Publish draft" })).toBeEnabled();
   await page.getByRole("button", { name: "Publish draft" }).click();
+  const publishedCsvPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export CSV" }).click();
+  const publishedCsv = await publishedCsvPromise;
+  expect(publishedCsv.suggestedFilename()).toBe(`${tableKey}-v1.csv`);
   await page.getByRole("button", { name: "Activate version" }).click();
+
+  await page.getByRole("button", { name: "Start a new draft" }).click();
+  await expect(page.getByRole("button", { name: "Export active v1 CSV" })).toBeVisible();
+  const activeCsvPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export active v1 CSV" }).click();
+  const activeCsv = await activeCsvPromise;
+  expect(activeCsv.suggestedFilename()).toBe(`${tableKey}-v1.csv`);
 
   await page.goto("/evaluations");
   await page.getByRole("combobox", { name: "Ruleset version" }).click();
