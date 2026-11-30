@@ -1,6 +1,7 @@
 import { buildApp } from "./app.js";
 import { createAuthenticatorFromEnvironment } from "./auth/oidc.js";
 import { EvaluationService } from "./application/evaluation-service.js";
+import { parseEvaluationRedactedKeys } from "./application/evaluation-privacy.js";
 import { RulesetService } from "./application/ruleset-service.js";
 import { createDatabase, isDatabaseReady } from "./db/client.js";
 import { DrizzleRulePersistence } from "./db/repository.js";
@@ -24,7 +25,11 @@ const app = await buildApp({
   readinessCheck: () => isDatabaseReady(database.sql),
   services: {
     rulesets: new RulesetService(persistence),
-    evaluations: new EvaluationService(persistence, persistence),
+    evaluations: new EvaluationService(
+      persistence,
+      persistence,
+      parseEvaluationRedactedKeys(process.env.EVALUATION_REDACT_KEYS),
+    ),
   },
   authenticateToken,
 });

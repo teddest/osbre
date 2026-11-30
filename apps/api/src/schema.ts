@@ -6,6 +6,7 @@ import { RulesetService } from "./application/ruleset-service.js";
 import { RuleValidationError } from "./core/index.js";
 import type { EvaluationLimits, Fact, JsonValue, TraceMode } from "./core/index.js";
 import type { Principal } from "./auth/oidc.js";
+import type { AuditActor } from "./application/ports.js";
 
 export interface ApiServices {
   rulesets: RulesetService;
@@ -179,6 +180,18 @@ function requirePermission(context: AuthContext, permission: string): void {
   }
 }
 
+function auditActor(context: AuthContext): AuditActor {
+  const principal = context.principal;
+  if (!principal) {
+    throw new GraphQLError("Authentication is required", { extensions: { code: "UNAUTHENTICATED" } });
+  }
+  return {
+    issuer: principal.issuer,
+    subject: principal.subject,
+    ...(principal.displayName === undefined ? {} : { displayName: principal.displayName }),
+  };
+}
+
 function requireServices(services: ApiServices | undefined): ApiServices {
   if (services === undefined) {
     throw new GraphQLError("Domain services are not configured", { extensions: { code: "SERVICE_UNAVAILABLE" } });
@@ -251,7 +264,7 @@ export function createResolvers(services?: ApiServices) {
       createRuleset: async (_parent: unknown, args: { input: { key: string; name: string; description?: string; definition: unknown } }, context: AuthContext) => {
         requirePermission(context, "rulesets:write");
         try {
-          return await requireServices(services).rulesets.createDraft(args.input);
+          return await requireServices(services).rulesets.createDraft(args.input, auditActor(context));
         } catch (error) {
           throw toGraphQLError(error);
         }
@@ -259,7 +272,7 @@ export function createResolvers(services?: ApiServices) {
       createRulesetDraft: async (_parent: unknown, args: { rulesetId: string; definition: unknown }, context: AuthContext) => {
         requirePermission(context, "rulesets:write");
         try {
-          return await requireServices(services).rulesets.createDraftVersion(args.rulesetId, args.definition);
+          return await requireServices(services).rulesets.createDraftVersion(args.rulesetId, args.definition, auditActor(context));
         } catch (error) {
           throw toGraphQLError(error);
         }
@@ -267,7 +280,7 @@ export function createResolvers(services?: ApiServices) {
       updateDraftRulesetVersion: async (_parent: unknown, args: { versionId: string; definition: unknown }, context: AuthContext) => {
         requirePermission(context, "rulesets:write");
         try {
-          return await requireServices(services).rulesets.updateDraftVersion(args.versionId, args.definition);
+          return await requireServices(services).rulesets.updateDraftVersion(args.versionId, args.definition, auditActor(context));
         } catch (error) {
           throw toGraphQLError(error);
         }
@@ -284,7 +297,7 @@ export function createResolvers(services?: ApiServices) {
       publishRulesetVersion: async (_parent: unknown, args: { versionId: string }, context: AuthContext) => {
         requirePermission(context, "rulesets:publish");
         try {
-          return await requireServices(services).rulesets.publishVersion(args.versionId);
+          return await requireServices(services).rulesets.publishVersion(args.versionId, auditActor(context));
         } catch (error) {
           throw toGraphQLError(error);
         }
@@ -292,7 +305,7 @@ export function createResolvers(services?: ApiServices) {
       activateRulesetVersion: async (_parent: unknown, args: { versionId: string }, context: AuthContext) => {
         requirePermission(context, "rulesets:activate");
         try {
-          return await requireServices(services).rulesets.activateVersion(args.versionId);
+          return await requireServices(services).rulesets.activateVersion(args.versionId, auditActor(context));
         } catch (error) {
           throw toGraphQLError(error);
         }
@@ -332,6 +345,7 @@ export function createResolvers(services?: ApiServices) {
             facts: args.input.facts as Fact[],
             traceMode: (args.input.traceMode ?? undefined) as TraceMode | undefined,
             limits: asLimits(args.input.limits),
+            actor: auditActor(context),
           });
         } catch (error) {
           throw toGraphQLError(error);

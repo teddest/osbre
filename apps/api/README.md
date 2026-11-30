@@ -87,8 +87,13 @@ variables, and error responses.
 The API requires OIDC issuer and audience configuration at startup. It validates bearer JWTs
 against discovered JWKS keys and maps configured scope/group claims to OSBRE permissions at
 GraphQL resolver boundaries. `/livez` and `/readyz` remain public. GraphQL failures use stable
-`UNAUTHENTICATED` and `FORBIDDEN` error codes.
+`UNAUTHENTICATED` and `FORBIDDEN` error codes. Evaluation data is redacted using default and
+configured property names, and evaluation retention is enforced by periodically scheduling
+`pnpm evaluations:prune` with `EVALUATION_RETENTION_DAYS` set.
 
-Authentication is an initial implementation; review deployment configuration, data-level
-authorization, and trace redaction before public exposure. Configuration and the local Keycloak
-setup are documented in [`../../docs/authentication.md`](../../docs/authentication.md).
+Authentication enforces operation-level permissions. Audit events and evaluation records persist
+actor identity; evaluation data is recursively redacted by configured property names before response
+and persistence. The current data model is one shared workspace, not tenant-isolated. Review
+deployment configuration and data classification, configure `EVALUATION_REDACT_KEYS`, and add
+tenant isolation before serving customers that must not share data. See
+[`../../docs/authentication.md`](../../docs/authentication.md).

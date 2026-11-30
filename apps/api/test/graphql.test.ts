@@ -110,6 +110,56 @@ test("GraphQL exposes ruleset lifecycle and evaluation operations through servic
   }
 });
 
+test("GraphQL passes authenticated identity to ruleset and evaluation services", async () => {
+  let rulesetActor: unknown;
+  let evaluationActor: unknown;
+  const base = services();
+  const app = await buildApp({
+    logger: false,
+    ...authOptions(),
+    services: services({
+      rulesets: {
+        ...base.rulesets,
+        createDraft: async (_input: unknown, actor: unknown) => {
+          rulesetActor = actor;
+          return { ...version, status: "draft" };
+        },
+      } as ApiServices["rulesets"],
+      evaluations: {
+        ...base.evaluations,
+        evaluate: async (input: { actor?: unknown }) => {
+          evaluationActor = input.actor;
+          return result;
+        },
+      } as ApiServices["evaluations"],
+    }),
+  });
+
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/graphql",
+      headers: { authorization: "Bearer valid-test-token" },
+      payload: {
+        query: `mutation($input: CreateRulesetInput!, $evaluation: EvaluateInput!) {
+          createRuleset(input: $input) { id }
+          evaluate(input: $evaluation) { evaluationId }
+        }`,
+        variables: {
+          input: { key: "pricing", name: "Pricing", definition: version.definition },
+          evaluation: { rulesetId: "ruleset-1", facts: [] },
+        },
+      },
+    });
+
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(rulesetActor, { issuer: "https://issuer.example", subject: "test-user" });
+    assert.deepEqual(evaluationActor, rulesetActor);
+  } finally {
+    await app.close();
+  }
+});
+
 test("GraphQL previews an unsaved ruleset definition", async () => {
   const app = await buildApp({ logger: false, services: services(), ...authOptions() });
 

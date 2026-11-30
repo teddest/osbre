@@ -15,7 +15,9 @@ class MemoryPersistence implements RulePersistence {
   readonly rulesets = new Map<string, StoredRuleset>();
   readonly versions = new Map<string, StoredRulesetVersion>();
   readonly evaluations = new Map<string, StoredEvaluation>();
-  readonly audits: Array<{ eventType: string; subjectId: string }> = [];
+  readonly audits: Array<{ eventType: string; subjectId: string; actor?: { issuer: string; subject: string } }> = [];
+  readonly evaluationSnapshots = new Map<string, unknown>();
+  readonly evaluationActors = new Map<string, { issuer: string; subject: string } | undefined>();
   private nextId = 0;
 
   async createDraft(input: DraftRulesetInput): Promise<StoredRulesetVersion> {
@@ -58,24 +60,24 @@ class MemoryPersistence implements RulePersistence {
     return version;
   }
 
-  async updateDraftVersion(versionId: string, definition: unknown, audit: { eventType: string; subjectId: string }) {
+  async updateDraftVersion(versionId: string, definition: unknown, audit: { eventType: string; subjectId: string; actor?: { issuer: string; subject: string } }) {
     const current = this.mustVersion(versionId);
     if (current.status !== "draft") return null;
     const updated = { ...current, definition };
     this.versions.set(versionId, updated);
-    this.audits.push({ eventType: audit.eventType, subjectId: audit.subjectId });
+    this.audits.push({ eventType: audit.eventType, subjectId: audit.subjectId, ...(audit.actor ? { actor: audit.actor } : {}) });
     return updated;
   }
 
-  async publishVersion(versionId: string, audit: { eventType: string; subjectId: string }) {
+  async publishVersion(versionId: string, audit: { eventType: string; subjectId: string; actor?: { issuer: string; subject: string } }) {
     const current = this.mustVersion(versionId);
     const version = { ...current, status: "published" as const };
     this.versions.set(versionId, version);
-    this.audits.push({ eventType: audit.eventType, subjectId: audit.subjectId });
+    this.audits.push({ eventType: audit.eventType, subjectId: audit.subjectId, ...(audit.actor ? { actor: audit.actor } : {}) });
     return version;
   }
 
-  async activateVersion(versionId: string, audit: { eventType: string; subjectId: string }) {
+  async activateVersion(versionId: string, audit: { eventType: string; subjectId: string; actor?: { issuer: string; subject: string } }) {
     const current = this.mustVersion(versionId);
     for (const version of this.versions.values()) {
       if (version.rulesetId === current.rulesetId && version.status === "active") {
@@ -86,15 +88,17 @@ class MemoryPersistence implements RulePersistence {
     this.versions.set(versionId, active);
     const ruleset = this.rulesets.get(current.rulesetId)!;
     this.rulesets.set(ruleset.id, { ...ruleset, activeVersionId: versionId });
-    this.audits.push({ eventType: audit.eventType, subjectId: audit.subjectId });
+    this.audits.push({ eventType: audit.eventType, subjectId: audit.subjectId, ...(audit.actor ? { actor: audit.actor } : {}) });
     return active;
   }
 
-  async recordAuditEvent(input: { rulesetId: string; eventType: string; subjectType: string; subjectId: string; details?: JsonObject }) {
-    this.audits.push({ eventType: input.eventType, subjectId: input.subjectId });
+  async recordAuditEvent(input: { rulesetId: string; eventType: string; subjectType: string; subjectId: string; actor?: { issuer: string; subject: string }; details?: JsonObject }) {
+    this.audits.push({ eventType: input.eventType, subjectId: input.subjectId, ...(input.actor ? { actor: input.actor } : {}) });
   }
 
-  async createEvaluation(input: { id: string; rulesetVersionId: string; strategy: "reference"; inputSnapshot: unknown }) {
+  async createEvaluation(input: { id: string; rulesetVersionId: string; strategy: "reference"; inputSnapshot: unknown; actor?: { issuer: string; subject: string } }) {
+    this.evaluationSnapshots.set(input.id, input.inputSnapshot);
+    this.evaluationActors.set(input.id, input.actor);
     const evaluation: StoredEvaluation = { id: input.id, rulesetVersionId: input.rulesetVersionId, status: "running", result: null };
     this.evaluations.set(input.id, evaluation);
     return evaluation;
@@ -168,6 +172,49 @@ test("creates a new version and rolls back without mutating history", async () =
   assert.equal(rollback.id, first.id);
   assert.equal((await persistence.findVersion(second.id))?.status, "retired");
   assert.equal((await persistence.findVersion(first.id))?.status, "active");
+});
+
+test("redacts configured sensitive keys from returned and persisted evaluations and attributes the actor", async () => {
+  const persistence = new MemoryPersistence();
+  const rulesets = new RulesetService(persistence);
+  const evaluations = new EvaluationService(persistence, persistence);
+  const actor = { issuer: "https://identity.example", subject: "user-123" };
+  const draft = await rulesets.createDraft({ key: "pricing", name: "Pricing", definition });
+  const published = await rulesets.publishVersion(draft.id, actor);
+  const active = await rulesets.activateVersion(published.id, actor);
+  const evaluationFacts: Fact[] = [{
+    id: "customer-1",
+    type: "customer",
+    data: { id: "customer-1", email: "customer@example.com" },
+  }];
+
+  const result = await evaluations.evaluate({
+    rulesetId: draft.rulesetId,
+    evaluationId: "private-evaluation",
+    facts: evaluationFacts,
+    actor,
+  });
+
+  assert.equal((result.facts[0]?.data as Record<string, unknown>).email, "[REDACTED]");
+  assert.equal((persistence.evaluationSnapshots.get("private-evaluation") as Array<{ data: Record<string, unknown> }>)[0]?.data.email, "[REDACTED]");
+  assert.deepEqual(persistence.evaluationActors.get("private-evaluation"), actor);
+  persistence.evaluations.set("legacy-evaluation", {
+    id: "legacy-evaluation",
+    rulesetVersionId: active.id,
+    status: "completed",
+    result: {
+      ...result,
+      evaluationId: "legacy-evaluation",
+      facts: [{ id: "customer-2", type: "customer", data: { email: "legacy@example.com" } }],
+    },
+  });
+  const legacyRecord = await evaluations.findEvaluation("legacy-evaluation");
+  assert.equal((legacyRecord.result!.facts[0]!.data as Record<string, unknown>).email, "[REDACTED]");
+  assert.deepEqual(persistence.audits.map(({ eventType, actor: auditActor }) => [eventType, auditActor]), [
+    ["rulesetVersionPublished", actor],
+    ["rulesetVersionActivated", actor],
+  ]);
+  assert.equal(active.status, "active");
 });
 
 test("previews an unsaved ruleset without storing an evaluation", async () => {

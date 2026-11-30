@@ -27,11 +27,18 @@ export interface DraftRulesetInput {
   definition: unknown;
 }
 
+export interface AuditActor {
+  issuer: string;
+  subject: string;
+  displayName?: string;
+}
+
 export interface AuditEventInput {
   rulesetId: string;
   eventType: string;
   subjectType: string;
   subjectId: string;
+  actor?: AuditActor;
   details?: JsonObject;
 }
 
@@ -47,13 +54,13 @@ export interface StoredRulesetPage {
 }
 
 export interface RulesetStore {
-  createDraft(input: DraftRulesetInput): Promise<StoredRulesetVersion>;
+  createDraft(input: DraftRulesetInput, actor?: AuditActor): Promise<StoredRulesetVersion>;
   findRuleset(rulesetId: string): Promise<StoredRuleset | null>;
   findVersion(versionId: string): Promise<StoredRulesetVersion | null>;
   findLatestVersion(rulesetId: string): Promise<StoredRulesetVersion | null>;
   findActiveVersion(rulesetId: string): Promise<StoredRulesetVersion | null>;
   listRulesets(input: { first: number; after?: RulesetCursor; search?: string }): Promise<StoredRulesetPage>;
-  createDraftVersion(rulesetId: string, definition: unknown): Promise<StoredRulesetVersion>;
+  createDraftVersion(rulesetId: string, definition: unknown, actor?: AuditActor): Promise<StoredRulesetVersion>;
   updateDraftVersion(versionId: string, definition: unknown, audit: AuditEventInput): Promise<StoredRulesetVersion | null>;
   publishVersion(versionId: string, audit: AuditEventInput): Promise<StoredRulesetVersion>;
   activateVersion(versionId: string, audit: AuditEventInput): Promise<StoredRulesetVersion>;
@@ -73,6 +80,7 @@ export interface EvaluationStore {
     rulesetVersionId: string;
     strategy: "reference";
     inputSnapshot: JsonValue;
+    actor?: AuditActor;
   }): Promise<StoredEvaluation>;
   completeEvaluation(id: string, result: EvaluationResult): Promise<StoredEvaluation>;
   failEvaluation(id: string, error: { code: string; message: string }): Promise<StoredEvaluation>;
