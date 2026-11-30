@@ -20,6 +20,12 @@ export interface DraftPreviewState {
   limited: boolean;
 }
 
+export interface DefinitionValidationResult {
+  valid: boolean;
+  issues: ValidationIssue[];
+  message?: string;
+}
+
 const validateMutation = `
   mutation ValidateRuleset($definition: JSON!) {
     validateRuleset(definition: $definition) { valid issues { path code message } }
@@ -45,6 +51,36 @@ const updateMutation = `
     updateDraftRulesetVersion(versionId: $versionId, definition: $definition) { id version status }
   }
 `;
+
+export async function validateDecisionTableImport(definition: unknown): Promise<DefinitionValidationResult> {
+  const { session } = await requireWebSession();
+  let serialized: string | undefined;
+  try {
+    serialized = JSON.stringify(definition);
+  } catch {
+    return { valid: false, issues: [], message: "This file contains values that cannot be validated." };
+  }
+  if (serialized === undefined || serialized.length > 500_000) {
+    return { valid: false, issues: [], message: "Keep decision table files under 500 KB." };
+  }
+  if (typeof definition !== "object" || definition === null || Array.isArray(definition) || (definition as Record<string, unknown>).kind !== "decisionTable") {
+    return { valid: false, issues: [], message: "Choose a native decision table JSON file." };
+  }
+  try {
+    const response = await requestGraphQL<{
+      validateRuleset: { valid: boolean; issues: ValidationIssue[] };
+    }>(session, validateMutation, { definition });
+    return response.validateRuleset;
+  } catch (error) {
+    return {
+      valid: false,
+      issues: error instanceof GraphQLRequestError ? error.issues : [],
+      message: error instanceof GraphQLRequestError && error.code === "FORBIDDEN"
+        ? "You do not have permission to import decision tables."
+        : "Could not validate this file. Check your connection and try again.",
+    };
+  }
+}
 
 export async function previewDraft(
   _previousState: DraftPreviewState,
@@ -144,7 +180,7 @@ export async function saveDraft(
       };
     }
     if (String(formData.get("intent") ?? "") === "validate") {
-      return { status: "valid", message: "This rule definition is valid. You can save the draft when you’re ready.", issues: [] };
+      return { status: "valid", message: "This rule definition is valid. No changes were saved.", issues: [] };
     }
     if (String(formData.get("intent") ?? "") !== "save") {
       return { status: "error", message: "Choose whether to validate or save the draft.", issues: [] };

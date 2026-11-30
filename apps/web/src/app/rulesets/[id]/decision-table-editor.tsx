@@ -1,13 +1,15 @@
 "use client";
 
-import { useActionState, useEffect, useMemo, useRef, useState } from "react";
+import { useActionState, useEffect, useMemo, useRef, useState, useTransition, type ChangeEvent } from "react";
 import { useRouter } from "next/navigation";
-import { Check, CircleAlert, CircleCheck, LoaderCircle, Play, Plus, Trash2 } from "lucide-react";
+import { Check, CircleAlert, CircleCheck, LoaderCircle, Play, Plus, Trash2, Upload } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectIcon, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { activateVersion, previewDraft, publishDraft, saveDraft, startDraft, type DraftPreviewState, type DraftSaveState } from "./actions";
+import { activateVersion, previewDraft, publishDraft, saveDraft, startDraft, validateDecisionTableImport, type DefinitionValidationResult, type DraftPreviewState, type DraftSaveState } from "./actions";
+import { parseDecisionTableCsv } from "./decision-table-csv";
+import { DecisionTableExportButtons } from "./decision-table-export";
 
 const comparisonOperators = [
   "equals",
@@ -49,7 +51,15 @@ function isWildcard(value: unknown): boolean {
 
 function cellToText(value: unknown): string {
   if (isWildcard(value)) return "*";
-  if (typeof value === "string") return value;
+  if (typeof value === "string") {
+    if (value.length === 0) return JSON.stringify(value);
+    try {
+      JSON.parse(value);
+      return JSON.stringify(value);
+    } catch {
+      return value;
+    }
+  }
   return JSON.stringify(value) ?? "";
 }
 
@@ -185,6 +195,13 @@ export function DecisionTableEditor({
   const [factsText, setFactsText] = useState(() => makeInitialFacts(toEditableTable(definition)));
   const [factsEdited, setFactsEdited] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
+  const [importFeedback, setImportFeedback] = useState<{
+    kind: "success" | "error";
+    message: string;
+    issues: DefinitionValidationResult["issues"];
+  } | null>(null);
+  const [importPending, startImportTransition] = useTransition();
+  const importInputRef = useRef<HTMLInputElement>(null);
   const reviewDialogRef = useRef<HTMLDialogElement>(null);
   const editable = status === "draft";
   const output = useMemo(() => buildDefinition(table), [table]);
@@ -204,6 +221,75 @@ export function DecisionTableEditor({
 
   function updateFactType(value: string) {
     setTable((current) => ({ ...current, factType: value }));
+  }
+
+  function handleImportFile(event: ChangeEvent<HTMLInputElement>) {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file) return;
+    if (file.size > 500_000) {
+      setImportFeedback({ kind: "error", message: "Keep decision table files under 500 KB.", issues: [] });
+      return;
+    }
+
+    const isCsv = file.name.toLowerCase().endsWith(".csv") || file.type === "text/csv";
+    void file.text().then((contents) => {
+      let parsed: unknown;
+      try {
+        parsed = isCsv
+          ? parseDecisionTableCsv(contents, {
+            id: table.id,
+            version: table.version,
+            hitPolicy: table.hitPolicy,
+            factType: table.factType,
+            binding: table.binding,
+            commandType: table.rows[0]?.commandType || "decisionResult",
+          })
+          : JSON.parse(contents) as unknown;
+      } catch (error) {
+        setImportFeedback({
+          kind: "error",
+          message: error instanceof Error ? error.message : isCsv ? "This file is not valid decision-table CSV." : "This file is not valid JSON.",
+          issues: [],
+        });
+        return;
+      }
+      if (!isRecord(parsed) || parsed.kind !== "decisionTable") {
+        setImportFeedback({ kind: "error", message: "Choose a native decision table JSON or CSV file.", issues: [] });
+        return;
+      }
+
+      const candidate = { ...parsed, id: table.id, version: table.version };
+      startImportTransition(async () => {
+        try {
+          const validation = await validateDecisionTableImport(candidate);
+          if (!validation.valid) {
+            setImportFeedback({
+              kind: "error",
+              message: validation.message ?? "The decision table has validation issues. The current draft was left unchanged.",
+              issues: validation.issues,
+            });
+            return;
+          }
+          const importedTable = toEditableTable(candidate);
+          setTable(importedTable);
+          setFactsEdited(false);
+          setFactsText(makeInitialFacts(importedTable));
+          setImportFeedback({
+            kind: "success",
+            message: isCsv
+              ? "CSV imported using this draft’s fact type, binding, hit policy, and default command. Review the inferred columns and outputs, then save."
+              : "Decision table JSON imported and validated. Save the draft to keep these changes.",
+            issues: [],
+          });
+        } catch {
+          setImportFeedback({ kind: "error", message: "Could not validate this file. The current draft was left unchanged.", issues: [] });
+        }
+      });
+    }).catch(() => {
+      setImportFeedback({ kind: "error", message: "Could not read this file. Try exporting it again and retry.", issues: [] });
+    });
   }
 
   function updateColumn(index: number, change: Partial<Column>) {
@@ -295,6 +381,7 @@ export function DecisionTableEditor({
             </table>
           </div>
           <div className="flex flex-wrap justify-end gap-osbre-sm">
+            <DecisionTableExportButtons definition={definition} id={currentTable.id} version={version} />
             {(status === "published" || status === "retired") && (
               <form action={activateVersion.bind(null, rulesetId, versionId)}><Button type="submit">Activate version</Button></form>
             )}
@@ -316,9 +403,16 @@ export function DecisionTableEditor({
               <CardTitle>Decision table</CardTitle>
               <Badge variant="info">Editable draft · v{version}</Badge>
             </div>
-            <CardDescription>Edit table inputs, row conditions, and command outputs. A wildcard cell matches any value.</CardDescription>
+            <CardDescription>Edit table inputs, row conditions, and command outputs. Import or export JSON/CSV; a wildcard cell matches any value.</CardDescription>
           </div>
-          <Button onClick={() => setReviewOpen(true)} type="button" variant="outline">Review JSON</Button>
+          <div className="flex flex-wrap gap-osbre-xs">
+            <input accept=".json,.csv,application/json,text/csv" aria-label="Import decision table file" className="sr-only" onChange={handleImportFile} ref={importInputRef} type="file" />
+            <Button disabled={importPending || savePending} onClick={() => importInputRef.current?.click()} type="button" variant="outline">
+              {importPending ? <LoaderCircle aria-hidden="true" className="animate-spin" /> : <Upload aria-hidden="true" />} Import file
+            </Button>
+            <DecisionTableExportButtons definition={output} disabled={payloadInvalid} id={table.id} version={table.version} />
+            <Button onClick={() => setReviewOpen(true)} type="button" variant="outline">Review JSON</Button>
+          </div>
         </CardHeader>
         <form action={formAction}>
           <CardContent className="space-y-osbre-lg">
@@ -437,6 +531,20 @@ export function DecisionTableEditor({
                 <p className="rounded-control border border-osbre-warning/40 bg-osbre-warning/10 p-osbre-md text-osbre-small">Add at least one decision row before saving this table.</p>
               )}
             </section>
+
+            {importFeedback && (
+              <div aria-live="polite" className={importFeedback.kind === "success" ? "rounded-control border border-osbre-link/30 bg-osbre-link-soft/40 p-osbre-md text-osbre-body" : "rounded-control border border-osbre-error/30 bg-osbre-error/5 p-osbre-md text-osbre-body"}>
+                <div className="flex items-start gap-osbre-xs">
+                  {importFeedback.kind === "success"
+                    ? <CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-osbre-link" />
+                    : <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-osbre-error" />}
+                  <div className="space-y-osbre-xs">
+                    <p>{importFeedback.message}</p>
+                    {importFeedback.issues.length > 0 && <ul className="list-inside list-disc space-y-osbre-xxs text-osbre-small">{importFeedback.issues.map((issue, index) => <li key={`${issue.path}-${issue.code}-${index}`}><span className="font-mono">{issue.path || "definition"}</span>: {issue.message}</li>)}</ul>}
+                  </div>
+                </div>
+              </div>
+            )}
 
             {saveState.status !== "idle" && (
               <div aria-live="polite" className={saveState.status === "valid" || saveState.status === "saved" ? "rounded-control border border-osbre-link/30 bg-osbre-link-soft/40 p-osbre-md text-osbre-body" : "rounded-control border border-osbre-error/30 bg-osbre-error/5 p-osbre-md text-osbre-body"}>

@@ -77,61 +77,177 @@ function makeRuleDraft(value: unknown, index: number): RuleDraft {
   };
 }
 
-function readableName(value: string): string {
-  return value
-    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-    .replace(/[-_]+/g, " ")
-    .trim()
-    .replace(/\b\w/g, (letter) => letter.toUpperCase());
+function expressionText(value: unknown): string {
+  if (!isRecord(value)) return "[invalid expression]";
+  if (value.kind === "path") {
+    const binding = typeof value.binding === "string" ? value.binding : "?";
+    const path = typeof value.path === "string" ? value.path : "?";
+    return path.length > 0 ? `${binding}.${path}` : binding;
+  }
+  if (value.kind === "literal") return JSON.stringify(value.value) ?? "undefined";
+  return `[${String(value.kind ?? "unknown expression")}]`;
 }
 
-function readableValue(value: unknown): string {
-  if (Array.isArray(value)) return value.map(readableValue).join(", ");
-  if (value === null) return "empty";
-  if (typeof value === "object") return "the configured value";
-  if (typeof value === "boolean") return value ? "yes" : "no";
-  return String(value);
+const conditionOperators: Record<string, string> = {
+  equals: "=",
+  notEquals: "≠",
+  greaterThan: ">",
+  greaterThanOrEqual: "≥",
+  lessThan: "<",
+  lessThanOrEqual: "≤",
+  in: "IN",
+  contains: "CONTAINS",
+};
+
+function FactPatternNode({ pattern, index }: { pattern: unknown; index: number }) {
+  const source = isRecord(pattern) ? pattern : {};
+  const factType = typeof source.type === "string" ? source.type : "[unknown fact type]";
+  const binding = typeof source.binding === "string" ? source.binding : `fact${index + 1}`;
+  return (
+    <div className="space-y-osbre-xs rounded-control border border-border bg-background p-osbre-sm">
+      <div className="flex flex-wrap items-center gap-osbre-xs">
+        <Badge variant="secondary">Fact</Badge>
+        <code className="font-mono text-osbre-small">{factType}</code>
+        <span className="text-osbre-small text-muted-foreground">bound as</span>
+        <code className="font-mono text-osbre-small">{binding}</code>
+      </div>
+      {source.where !== undefined && (
+        <div className="space-y-osbre-xs border-l border-border pl-osbre-md">
+          <p className="text-osbre-small font-medium text-muted-foreground">Pattern condition</p>
+          <ConditionTree condition={source.where} />
+        </div>
+      )}
+    </div>
+  );
 }
 
-function summarizeRule(value: unknown, index: number): { name: string; given: string; when: string; then: string; priority: number | null } {
-  const source = isRecord(value) ? value : {};
-  const draft = makeRuleDraft(source, index);
-  const patterns = Array.isArray(source.when) ? source.when.filter(isRecord) : [];
-  const actions = Array.isArray(source.actions) ? source.actions.filter(isRecord) : [];
-  const condition = isRecord(source.condition) ? source.condition : null;
-  const factNames = patterns.map((pattern) => readableName(typeof pattern.type === "string" ? pattern.type : "fact").toLowerCase());
-  const factList = factNames.length > 1 ? `${factNames.slice(0, -1).join(", ")} and ${factNames.at(-1)}` : factNames[0];
-  const given = factList ? `${factList} information is available` : "the relevant information is available";
-  let when: string;
-
-  if (draft.compatible) {
-    const rawCondition = source.condition as Record<string, unknown>;
-    const right = isRecord(rawCondition.right) ? rawCondition.right.value : undefined;
-    when = `the ${readableName(draft.factType).toLowerCase()}'s ${draft.field.replaceAll(".", " ")} ${operatorLabels[draft.operator] ?? "matches"} ${readableValue(right)}`;
-  } else if (condition) {
-    when = "the configured conditions are met";
-  } else {
-    when = "the matching information is available";
+function ConditionTree({ condition }: { condition: unknown }) {
+  if (!isRecord(condition) || typeof condition.kind !== "string") {
+    return <p className="rounded-control border border-osbre-warning/40 bg-osbre-warning/10 p-osbre-sm text-osbre-small">Invalid condition node.</p>;
   }
 
-  const actionSummaries = actions.map((action) => {
-    const actionType = typeof action.type === "string" ? readableName(action.type) : "configured action";
-    if (action.kind === "emitCommand") return `send the ${actionType} request`;
-    if (action.kind === "assertFact") return `add ${actionType} information`;
-    if (action.kind === "retractFact") return "remove the matched information";
-    return "perform its configured action";
-  });
-  const then = actionSummaries.length > 0 ? actionSummaries.join(" and ") : "perform its configured action";
-  const firstPayload = actions[0] && isRecord(actions[0].payload) ? actions[0].payload : null;
-  const reason = typeof firstPayload?.reason === "string" ? firstPayload.reason : null;
+  if (condition.kind === "compare") {
+    const operator = typeof condition.operator === "string" ? conditionOperators[condition.operator] ?? condition.operator : "?";
+    return (
+      <div className="flex flex-wrap items-center gap-osbre-xs rounded-control border border-border bg-background p-osbre-sm">
+        <code className="break-all font-mono text-osbre-small">{expressionText(condition.left)}</code>
+        <Badge variant="outline">{operator}</Badge>
+        <code className="break-all font-mono text-osbre-small">{expressionText(condition.right)}</code>
+      </div>
+    );
+  }
 
-  return {
-    name: readableName(typeof source.id === "string" ? source.id : `Rule ${index + 1}`),
-    given,
-    when,
-    then: reason ? `${then}. Reason: ${reason}` : then,
-    priority: typeof source.priority === "number" ? source.priority : null,
-  };
+  if (condition.kind === "all" || condition.kind === "any") {
+    const children = Array.isArray(condition.conditions) ? condition.conditions : [];
+    const label = condition.kind === "all" ? "ALL — every condition must match" : "ANY — at least one condition must match";
+    return (
+      <section className="space-y-osbre-sm rounded-card border border-border bg-secondary/30 p-osbre-sm">
+        <div className="flex flex-wrap items-center gap-osbre-xs">
+          <Badge variant={condition.kind === "all" ? "outline" : "info"}>{condition.kind.toUpperCase()}</Badge>
+          <p className="text-osbre-small font-medium">{label}</p>
+        </div>
+        {children.length > 0 ? (
+          <div className="space-y-osbre-xs border-l border-border pl-osbre-md">
+            {children.map((child, index) => <ConditionTree condition={child} key={`${condition.kind}-${index}`} />)}
+          </div>
+        ) : <p className="text-osbre-small text-muted-foreground">No child conditions.</p>}
+      </section>
+    );
+  }
+
+  if (condition.kind === "not") {
+    return (
+      <section className="space-y-osbre-xs rounded-card border border-border bg-secondary/30 p-osbre-sm">
+        <Badge variant="outline">NOT</Badge>
+        <div className="border-l border-border pl-osbre-md"><ConditionTree condition={condition.condition} /></div>
+      </section>
+    );
+  }
+
+  if (condition.kind === "exists" || condition.kind === "notExists") {
+    const pattern = isRecord(condition.pattern) ? condition.pattern : {};
+    return (
+      <section className="space-y-osbre-xs rounded-card border border-border bg-secondary/30 p-osbre-sm">
+        <div className="flex flex-wrap items-center gap-osbre-xs">
+          <Badge variant={condition.kind === "exists" ? "info" : "outline"}>{condition.kind === "exists" ? "EXISTS" : "NOT EXISTS"}</Badge>
+          <span className="text-osbre-small">{typeof pattern.type === "string" ? pattern.type : "[unknown fact type]"}</span>
+          <span className="text-osbre-small text-muted-foreground">as</span>
+          <code className="font-mono text-osbre-small">{typeof pattern.binding === "string" ? pattern.binding : "[unknown binding]"}</code>
+        </div>
+        {pattern.where !== undefined && (
+          <div className="space-y-osbre-xs border-l border-border pl-osbre-md">
+            <p className="text-osbre-small font-medium text-muted-foreground">Matching fact condition</p>
+            <ConditionTree condition={pattern.where} />
+          </div>
+        )}
+      </section>
+    );
+  }
+
+  return <p className="rounded-control border border-osbre-warning/40 bg-osbre-warning/10 p-osbre-sm text-osbre-small">Unsupported condition node: {condition.kind}</p>;
+}
+
+function RuleLogicTree({ rule, index }: { rule: unknown; index: number }) {
+  const source = isRecord(rule) ? rule : {};
+  const patterns = Array.isArray(source.when) ? source.when : [];
+  const actions = Array.isArray(source.actions) ? source.actions : [];
+  const ruleId = typeof source.id === "string" ? source.id : `Rule ${index + 1}`;
+  const priority = typeof source.priority === "number" ? source.priority : null;
+
+  return (
+    <article className="space-y-osbre-md rounded-card border border-border bg-background p-osbre-md md:p-osbre-lg">
+      <header className="flex flex-wrap items-center justify-between gap-osbre-sm">
+        <h3 className="font-mono text-osbre-body font-semibold">{ruleId}</h3>
+        {priority !== null && <Badge variant="outline">Priority {priority}</Badge>}
+      </header>
+
+      <section className="space-y-osbre-sm">
+        <div className="flex flex-wrap items-center gap-osbre-xs">
+          <h4 className="text-osbre-small font-semibold uppercase tracking-wide text-muted-foreground">Fact patterns</h4>
+          {patterns.length > 1 && <Badge variant="secondary">JOIN · ALL</Badge>}
+        </div>
+        {patterns.length > 0
+          ? patterns.map((pattern, patternIndex) => <FactPatternNode index={patternIndex} key={`${ruleId}-pattern-${patternIndex}`} pattern={pattern} />)
+          : <p className="rounded-control border border-dashed border-border p-osbre-sm text-osbre-small text-muted-foreground">No input fact patterns.</p>}
+      </section>
+
+      <section className="space-y-osbre-sm">
+        <h4 className="text-osbre-small font-semibold uppercase tracking-wide text-muted-foreground">Condition tree</h4>
+        {source.condition === undefined
+          ? <p className="rounded-control border border-dashed border-border p-osbre-sm text-osbre-small text-muted-foreground">No additional condition.</p>
+          : <ConditionTree condition={source.condition} />}
+      </section>
+
+      <section className="space-y-osbre-sm">
+        <h4 className="text-osbre-small font-semibold uppercase tracking-wide text-muted-foreground">Actions</h4>
+        {actions.length > 0 ? (
+          <ol className="space-y-osbre-xs">
+            {actions.map((actionValue, actionIndex) => {
+              const action = isRecord(actionValue) ? actionValue : {};
+              const kind = typeof action.kind === "string" ? action.kind : "unknown";
+              const actionType = typeof action.type === "string" ? action.type : typeof action.binding === "string" ? action.binding : "";
+              const dataKey = kind === "assertFact" ? "data" : "payload";
+              const data = action[dataKey];
+              return (
+                <li className="space-y-osbre-xs rounded-control border border-border bg-background p-osbre-sm" key={`${ruleId}-action-${actionIndex}`}>
+                  <div className="flex flex-wrap items-center gap-osbre-xs">
+                    <Badge variant="secondary">{kind}</Badge>
+                    {actionType && <code className="font-mono text-osbre-small">{actionType}</code>}
+                  </div>
+                  {data !== undefined && (
+                    <details className="rounded-control border border-border bg-secondary/40">
+                      <summary className="cursor-pointer px-osbre-sm py-osbre-xs text-osbre-small font-medium">{kind === "assertFact" ? "Derived fact data" : "Action payload"}</summary>
+                      <pre className="overflow-x-auto border-t border-border p-osbre-sm font-mono text-osbre-small">{JSON.stringify(data, null, 2) ?? "null"}</pre>
+                    </details>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        ) : <p className="rounded-control border border-dashed border-border p-osbre-sm text-osbre-small text-muted-foreground">No actions.</p>}
+      </section>
+    </article>
+  );
 }
 
 function slugify(value: string, fallback: string): string {
@@ -232,12 +348,14 @@ export function RuleEditor({
         <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-osbre-md">
           <div className="space-y-osbre-xs">
             <div className="flex flex-wrap items-center gap-osbre-xs">
-              <CardTitle>Rule details</CardTitle>
-              <Badge variant={editable ? "info" : "outline"}>{editable ? "Editable draft" : status}</Badge>
+              <CardTitle>{allSupported ? "Rule details" : "Advanced rule definition"}</CardTitle>
+              <Badge variant={editable ? "info" : "outline"}>{editable ? allSupported ? `Editable draft · v${version}` : `Draft · v${version}` : `${status} · v${version}`}</Badge>
             </div>
             <CardDescription>
               {editable
-                ? "Build each rule in plain language. Changes stay in this draft until it is published."
+                ? allSupported
+                  ? "Build each rule in plain language. Changes stay in this draft until it is published."
+                  : "This draft is not active. Its advanced rule tree is shown read-only here; use the API to edit it, then validate before publishing."
                 : "Published versions are read-only. Create a new draft to make changes."}
             </CardDescription>
           </div>
@@ -250,12 +368,21 @@ export function RuleEditor({
           <form action={formAction}>
             <CardContent className="space-y-osbre-lg">
               {!allSupported && (
-                <div className="flex gap-osbre-xs rounded-control border border-osbre-warning/40 bg-osbre-warning/10 p-osbre-md text-osbre-body" role="status">
-                  <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-osbre-warning" />
-                  <p>This draft contains a rule structure the form builder can’t safely edit yet. Review it in JSON or keep this version unchanged.</p>
+                <div className="space-y-osbre-md">
+                  <div className="flex gap-osbre-xs rounded-control border border-border bg-secondary/50 p-osbre-md text-osbre-body" role="status">
+                    <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                    <div className="space-y-osbre-xxs">
+                      <p className="font-medium">This draft uses advanced rule logic.</p>
+                      <p className="text-muted-foreground">Joins, compound conditions, derived facts, and similar structures are shown below. Validate before publishing; use Review JSON or the API to edit this read-only view.</p>
+                    </div>
+                  </div>
+                  <div className="space-y-osbre-md">
+                    {(Array.isArray(parsed.rules) ? parsed.rules : []).map((rule, index) => <RuleLogicTree index={index} key={`advanced-rule-${index}`} rule={rule} />)}
+                  </div>
                 </div>
               )}
 
+              <div className="space-y-osbre-lg" hidden={!allSupported}>
               {rules.length > 0 ? rules.map((rule, index) => (
                 <section className="space-y-osbre-md rounded-card border border-border bg-background p-osbre-md md:p-osbre-lg" key={`${rule.id}-${index}`}>
                   <div className="flex flex-wrap items-start justify-between gap-osbre-sm">
@@ -376,12 +503,23 @@ export function RuleEditor({
                 </div>
               </div>
 
-              <input name="definition" type="hidden" value={JSON.stringify(output)} />
+              <input disabled={!allSupported} name="definition" type="hidden" value={JSON.stringify(output)} />
+              </div>
+
+              {!allSupported && (
+                <div className="flex flex-wrap justify-end gap-osbre-sm">
+                  <input name="definition" type="hidden" value={JSON.stringify(output)} />
+                  <Button disabled={pending} name="intent" value="validate" type="submit" variant="outline">
+                    {pending ? <LoaderCircle aria-hidden="true" className="animate-spin" /> : <CircleCheck aria-hidden="true" />}
+                    Validate advanced rules
+                  </Button>
+                </div>
+              )}
 
               {state.status !== "idle" && (
                 <div aria-live="polite" className={state.status === "saved" || state.status === "valid" ? "rounded-control border border-osbre-link/30 bg-osbre-link-soft/40 p-osbre-md text-osbre-body" : "rounded-control border border-osbre-error/30 bg-osbre-error/5 p-osbre-md text-osbre-body"}>
                   <div className="flex items-start gap-osbre-xs">
-                    {state.status === "saved" || state.status === "valid" ? <CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-osbre-link" /> : <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-osbre-error" />} 
+                    {state.status === "saved" || state.status === "valid" ? <CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-osbre-link" /> : <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-osbre-error" />}
                     <div className="space-y-osbre-xs">
                       <p>{state.message}</p>
                       {state.issues.length > 0 && <ul className="list-inside list-disc space-y-osbre-xxs text-osbre-small">{state.issues.map((issue, index) => <li key={`${issue.path}-${issue.code}-${index}`}><span className="font-mono">{issue.path || "definition"}</span>: {issue.message}</li>)}</ul>}
@@ -411,28 +549,9 @@ export function RuleEditor({
               </div>
             </div>
 
-            <div className="space-y-osbre-sm">
+            <div className="space-y-osbre-md">
               {(Array.isArray(parsed.rules) ? parsed.rules : []).length > 0 ? (
-                (parsed.rules as unknown[]).map((rule, index) => {
-                  const summary = summarizeRule(rule, index);
-                  return (
-                    <section className="space-y-osbre-sm rounded-card border border-border bg-background p-osbre-md md:p-osbre-lg" key={`${summary.name}-${index}`}>
-                      <div className="flex flex-wrap items-center justify-between gap-osbre-sm">
-                        <h3 className="text-osbre-body font-semibold">{summary.name}</h3>
-                        {summary.priority !== null && <Badge variant="outline">Priority {summary.priority}</Badge>}
-                      </div>
-                      {status === "active" ? (
-                        <div className="space-y-osbre-xs text-osbre-body leading-relaxed">
-                          <p><span className="mr-osbre-xs font-mono text-osbre-eyebrow font-medium uppercase text-muted-foreground">Given</span>{summary.given}</p>
-                          <p><span className="mr-osbre-xs font-mono text-osbre-eyebrow font-medium uppercase text-muted-foreground">When</span>{summary.when}</p>
-                          <p><span className="mr-osbre-xs font-mono text-osbre-eyebrow font-medium uppercase text-muted-foreground">Then</span>{summary.then}.</p>
-                        </div>
-                      ) : (
-                        <p className="text-osbre-body leading-relaxed"><span className="font-medium">When</span> {summary.when}, <span className="font-medium">then</span> {summary.then}.</p>
-                      )}
-                    </section>
-                  );
-                })
+                (parsed.rules as unknown[]).map((rule, index) => <RuleLogicTree index={index} key={`read-only-rule-${index}`} rule={rule} />)
               ) : (
                 <p className="rounded-control border border-dashed border-border p-osbre-lg text-osbre-body text-muted-foreground">There are no rules in this version yet.</p>
               )}
@@ -447,7 +566,7 @@ export function RuleEditor({
             <DraftTester definition={output} rules={rules} />
           ) : (
             <Card>
-              <CardHeader><CardTitle>Test this draft</CardTitle><CardDescription>Testing is available after the rule fields use a supported form format.</CardDescription></CardHeader>
+              <CardHeader><CardTitle>{allSupported ? "Test this draft" : "Advanced draft preview"}</CardTitle><CardDescription>{allSupported ? "Add a rule before running a form-based preview." : "The visual sample tester supports simple rules only. Use the API preview or publish and activate this version to evaluate it in the workbench."}</CardDescription></CardHeader>
             </Card>
           )}
           <Card>
@@ -479,7 +598,9 @@ export function RuleEditor({
             <div className="space-y-osbre-xxs">
               <p className="font-mono text-osbre-eyebrow font-medium uppercase text-muted-foreground">Version {version} · Read only</p>
               <h2 className="text-osbre-subheading font-semibold" id="json-review-title">Review rule definition</h2>
-              <p className="text-osbre-small text-muted-foreground">This technical view is generated from the form. Make changes in the rule fields.</p>
+              <p className="text-osbre-small text-muted-foreground">{allSupported
+                ? "This technical view is generated from the form. Make changes in the rule fields."
+                : "This advanced definition is read-only here. Use the API to make changes without rewriting its rule structure."}</p>
             </div>
             <Button onClick={() => reviewDialogRef.current?.close()} type="button" variant="outline">Close</Button>
           </header>
