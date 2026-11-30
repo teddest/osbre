@@ -3,6 +3,7 @@ import { createRemoteJWKSet, customFetch, jwtVerify, type JWTPayload } from "jos
 export interface Principal {
   issuer: string;
   subject: string;
+  tenantId: string;
   permissions: ReadonlySet<string>;
   displayName?: string;
 }
@@ -11,6 +12,7 @@ export interface OidcAuthConfig {
   issuer: string;
   audience: string;
   permissionClaim?: string;
+  tenantClaim: string;
   permissionMap: Readonly<Record<string, readonly string[]>>;
   algorithms?: readonly string[];
   fetch?: typeof fetch;
@@ -56,6 +58,9 @@ export function createOidcAuthenticator(config: OidcAuthConfig): TokenAuthentica
     issuerUrl.hash
   ) throw new Error("OIDC issuer must be an HTTP(S) URL without credentials, query, or fragment");
   if (!config.audience.trim() || /\s/.test(config.audience)) throw new Error("OIDC API audience must be a non-empty single value");
+  if (!config.tenantClaim.trim() || config.tenantClaim.split(".").some((part) => part.length === 0)) {
+    throw new Error("OIDC tenant claim must be a non-empty claim path");
+  }
   const issuer = issuerUrl.toString();
   const discoveryUrl = new URL(`${issuer.replace(/\/$/, "")}/.well-known/openid-configuration`);
   const fetcher = config.fetch ?? fetch;
@@ -107,10 +112,20 @@ export function createOidcAuthenticator(config: OidcAuthConfig): TokenAuthentica
     if (typeof payload.sub !== "string" || payload.sub.length === 0) {
       throw new Error("Token subject is required");
     }
+    const tenantClaim = claimAtPath(payload, config.tenantClaim);
+    if (
+      typeof tenantClaim !== "string" ||
+      tenantClaim.length === 0 ||
+      tenantClaim.length > 255 ||
+      tenantClaim !== tenantClaim.trim()
+    ) {
+      throw new Error("Token tenant claim is invalid");
+    }
     const displayName = typeof payload.name === "string" ? payload.name : undefined;
     return {
       issuer,
       subject: payload.sub,
+      tenantId: tenantClaim,
       permissions: mappedPermissions(payload, config),
       ...(displayName ? { displayName } : {}),
     };
@@ -121,6 +136,8 @@ export function createAuthenticatorFromEnvironment(env: NodeJS.ProcessEnv = proc
   const issuer = env.OIDC_ISSUER_URL;
   const audience = env.OIDC_API_AUDIENCE;
   if (!issuer || !audience) return undefined;
+  const tenantClaim = env.OIDC_TENANT_CLAIM;
+  if (!tenantClaim) throw new Error("OIDC_TENANT_CLAIM is required");
   if (env.NODE_ENV === "production" && new URL(issuer).protocol !== "https:") {
     throw new Error("OIDC_ISSUER_URL must use HTTPS in production");
   }
@@ -134,6 +151,7 @@ export function createAuthenticatorFromEnvironment(env: NodeJS.ProcessEnv = proc
     audience,
     algorithms,
     ...(env.OIDC_PERMISSION_CLAIM ? { permissionClaim: env.OIDC_PERMISSION_CLAIM } : {}),
+    tenantClaim,
     permissionMap: parsePermissionMap(env.OIDC_PERMISSION_MAP),
   });
 }

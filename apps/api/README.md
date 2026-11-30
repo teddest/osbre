@@ -84,16 +84,18 @@ variables, and error responses.
 
 ## Authentication
 
-The API requires OIDC issuer and audience configuration at startup. It validates bearer JWTs
-against discovered JWKS keys and maps configured scope/group claims to OSBRE permissions at
-GraphQL resolver boundaries. `/livez` and `/readyz` remain public. GraphQL failures use stable
+The API requires OIDC issuer, audience, and `OIDC_TENANT_CLAIM` configuration at startup. It
+validates bearer JWTs against discovered JWKS keys, maps configured scope/group claims to OSBRE
+permissions, and derives one tenant ID from the configured claim. Missing or malformed tenant
+claims fail authentication. `/livez` and `/readyz` remain public. GraphQL failures use stable
 `UNAUTHENTICATED` and `FORBIDDEN` error codes. Evaluation data is redacted using default and
 configured property names, and evaluation retention is enforced by periodically scheduling
 `pnpm evaluations:prune` with `EVALUATION_RETENTION_DAYS` set.
 
-Authentication enforces operation-level permissions. Audit events and evaluation records persist
+Authentication enforces operation-level permissions and tenant scoping. Rulesets, versions,
+evaluations, and audit events carry tenant IDs, and each repository operation filters by the
+verified tenant context. The migration assigns existing rows to the `local` tenant; production
+operators must provision tenant IDs and ensure the identity provider issues them only to members.
+Permissions are shared by all users inside a tenant. Audit events and evaluation records persist
 actor identity; evaluation data is recursively redacted by configured property names before response
-and persistence. The current data model is one shared workspace, not tenant-isolated. Review
-deployment configuration and data classification, configure `EVALUATION_REDACT_KEYS`, and add
-tenant isolation before serving customers that must not share data. See
-[`../../docs/authentication.md`](../../docs/authentication.md).
+and persistence. See [`../../docs/authentication.md`](../../docs/authentication.md).

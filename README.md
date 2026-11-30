@@ -24,7 +24,8 @@ On first run, this command installs workspace dependencies if needed, creates `.
 - **Console:** `http://localhost:3000` — signed-out visits go to `/sign-in`; browse seeded examples and create rulesets from the authenticated dashboard.
 - **GraphQL API:** `http://localhost:5000/graphql`; health probes are at `/livez` and `/readyz`.
 - **Keycloak admin console:** `http://localhost:8080` — bootstrap admin `admin` / `admin` in the `master` realm.
-- **OSBRE app login:** use realm `osbre`, username `admin`, password `admin`; this seeded user has the `osbre-admin` role.
+- **OSBRE app login:** use realm `osbre`, username `admin`, password `admin`; this seeded user has the `osbre-admin` role and belongs to the `local` tenant.
+- **Additional local users:** assign the Keycloak user attribute `tenant_id=local` and an OSBRE role, then sign in again. See [Assigning local users to a tenant](docs/authentication.md#assigning-local-users-to-a-tenant).
 
 The Keycloak clients (`osbre-web` and `osbre-api`), realm roles, and local sign-in user are imported from [`infra/keycloak/realm-import.json`](infra/keycloak/realm-import.json). All listed credentials are local-development-only. To use another issuer locally, set the matching OIDC values in `.env` and `apps/web/.env.local`; the app uses those configured values (the full local stack still starts Keycloak). See [`docs/authentication.md`](docs/authentication.md#configure-another-oidc-provider) for the provider setup checklist.
 
@@ -69,7 +70,7 @@ The Next.js UI supports authenticated ruleset browsing, version details, validat
 - **Multi-factor order fulfillment:** join order, customer, inventory, and fraud facts; derive priority fulfillment or create a backorder.
 - **Loan underwriting:** evaluate linked application, applicant, credit, identity, loan product, and fraud facts to approve, decline, or route a case for review. See the [valid and invalid input fixtures](examples/demo-rules/loan-underwriting/).
 
-`pnpm seed:demo` safely adds any missing examples to an existing local database. Valid and invalid fact fixtures for each seed are in [`examples/demo-rules`](examples/demo-rules). OIDC authentication and operation-level permissions are enforced. Audit events and evaluation records include actor attribution, and evaluation data is key-redacted before response and persistence. OSBRE is currently a single shared workspace: permissions apply to the whole dataset, with no tenant isolation. Before public or multi-customer deployment, review deployment configuration, set domain-specific `EVALUATION_REDACT_KEYS`, and implement tenant isolation if customers must not share data.
+`pnpm seed:demo` safely adds any missing examples to an existing local database. Valid and invalid fact fixtures for each seed are in [`examples/demo-rules`](examples/demo-rules). OIDC authentication, operation-level permissions, and tenant isolation are enforced. Tenant identity comes from the required configured claim in the verified access token; all ruleset, version, evaluation, and audit persistence operations are tenant-scoped. Existing data is migrated into the `local` tenant. Operators must provision each production tenant in the database and ensure the identity provider issues the matching tenant claim only to its members. Permissions are currently shared within a tenant (there is no per-user ownership). Audit events and evaluation records include actor attribution, and evaluation data is key-redacted before response and persistence. Before deployment, review deployment configuration and set domain-specific `EVALUATION_REDACT_KEYS`.
 
 ## API
 

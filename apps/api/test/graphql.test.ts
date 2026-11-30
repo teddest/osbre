@@ -46,7 +46,7 @@ function authOptions(permissions = allPermissions) {
   return {
     authenticateToken: async (token: string) => {
       if (token !== "valid-test-token") throw new Error("invalid token");
-      return { issuer: "https://issuer.example", subject: "test-user", permissions: new Set(permissions) };
+      return { issuer: "https://issuer.example", subject: "test-user", tenantId: "tenant-a", permissions: new Set(permissions) };
     },
   };
 }
@@ -113,6 +113,8 @@ test("GraphQL exposes ruleset lifecycle and evaluation operations through servic
 test("GraphQL passes authenticated identity to ruleset and evaluation services", async () => {
   let rulesetActor: unknown;
   let evaluationActor: unknown;
+  let rulesetTenantId: unknown;
+  let evaluationTenantId: unknown;
   const base = services();
   const app = await buildApp({
     logger: false,
@@ -120,14 +122,16 @@ test("GraphQL passes authenticated identity to ruleset and evaluation services",
     services: services({
       rulesets: {
         ...base.rulesets,
-        createDraft: async (_input: unknown, actor: unknown) => {
+        createDraft: async (tenantId: unknown, _input: unknown, actor: unknown) => {
+          rulesetTenantId = tenantId;
           rulesetActor = actor;
           return { ...version, status: "draft" };
         },
       } as ApiServices["rulesets"],
       evaluations: {
         ...base.evaluations,
-        evaluate: async (input: { actor?: unknown }) => {
+        evaluate: async (input: { actor?: unknown; tenantId?: unknown }) => {
+          evaluationTenantId = input.tenantId;
           evaluationActor = input.actor;
           return result;
         },
@@ -155,6 +159,8 @@ test("GraphQL passes authenticated identity to ruleset and evaluation services",
     assert.equal(response.statusCode, 200);
     assert.deepEqual(rulesetActor, { issuer: "https://issuer.example", subject: "test-user" });
     assert.deepEqual(evaluationActor, rulesetActor);
+    assert.equal(rulesetTenantId, "tenant-a");
+    assert.equal(evaluationTenantId, "tenant-a");
   } finally {
     await app.close();
   }

@@ -171,10 +171,18 @@ type AuthContext = MercuriusContext & {
   principal?: Principal | null;
 };
 
+function tenantId(context: AuthContext): string {
+  if (!context.principal?.tenantId) {
+    throw new GraphQLError("A tenant-scoped identity is required", { extensions: { code: "UNAUTHENTICATED" } });
+  }
+  return context.principal.tenantId;
+}
+
 function requirePermission(context: AuthContext, permission: string): void {
   if (!context.principal) {
     throw new GraphQLError("Authentication is required", { extensions: { code: "UNAUTHENTICATED" } });
   }
+  tenantId(context);
   if (!context.principal.permissions.has(permission)) {
     throw new GraphQLError("You do not have permission to perform this operation", { extensions: { code: "FORBIDDEN" } });
   }
@@ -216,17 +224,17 @@ export function createResolvers(services?: ApiServices) {
       createdAt: (parent: { createdAt: Date | string }) => parent.createdAt instanceof Date
         ? parent.createdAt.toISOString()
         : parent.createdAt,
-      activeVersion: async (parent: { activeVersionId: string | null }) => {
+      activeVersion: async (parent: { activeVersionId: string | null }, _args: unknown, context: AuthContext) => {
         if (!parent.activeVersionId) return null;
         try {
-          return await requireServices(services).rulesets.findVersion(parent.activeVersionId);
+          return await requireServices(services).rulesets.findVersion(tenantId(context), parent.activeVersionId);
         } catch (error) {
           throw toGraphQLError(error);
         }
       },
-      latestVersion: async (parent: { id: string }) => {
+      latestVersion: async (parent: { id: string }, _args: unknown, context: AuthContext) => {
         try {
-          return await requireServices(services).rulesets.findLatestVersion(parent.id);
+          return await requireServices(services).rulesets.findLatestVersion(tenantId(context), parent.id);
         } catch (error) {
           throw toGraphQLError(error);
         }
@@ -238,7 +246,7 @@ export function createResolvers(services?: ApiServices) {
       ruleset: async (_parent: unknown, args: { id: string }, context: AuthContext) => {
         requirePermission(context, "rulesets:read");
         try {
-          return await requireServices(services).rulesets.findRuleset(args.id);
+          return await requireServices(services).rulesets.findRuleset(tenantId(context), args.id);
         } catch (error) {
           throw toGraphQLError(error);
         }
@@ -246,7 +254,7 @@ export function createResolvers(services?: ApiServices) {
       rulesets: async (_parent: unknown, args: { first?: number | null; after?: string | null; search?: string | null }, context: AuthContext) => {
         requirePermission(context, "rulesets:read");
         try {
-          return await requireServices(services).rulesets.listRulesets(args);
+          return await requireServices(services).rulesets.listRulesets(tenantId(context), args);
         } catch (error) {
           throw toGraphQLError(error);
         }
@@ -254,7 +262,7 @@ export function createResolvers(services?: ApiServices) {
       evaluation: async (_parent: unknown, args: { id: string }, context: AuthContext) => {
         requirePermission(context, "evaluations:read");
         try {
-          return await requireServices(services).evaluations.findEvaluation(args.id);
+          return await requireServices(services).evaluations.findEvaluation(tenantId(context), args.id);
         } catch (error) {
           throw toGraphQLError(error);
         }
@@ -264,7 +272,7 @@ export function createResolvers(services?: ApiServices) {
       createRuleset: async (_parent: unknown, args: { input: { key: string; name: string; description?: string; definition: unknown } }, context: AuthContext) => {
         requirePermission(context, "rulesets:write");
         try {
-          return await requireServices(services).rulesets.createDraft(args.input, auditActor(context));
+          return await requireServices(services).rulesets.createDraft(tenantId(context), args.input, auditActor(context));
         } catch (error) {
           throw toGraphQLError(error);
         }
@@ -272,7 +280,7 @@ export function createResolvers(services?: ApiServices) {
       createRulesetDraft: async (_parent: unknown, args: { rulesetId: string; definition: unknown }, context: AuthContext) => {
         requirePermission(context, "rulesets:write");
         try {
-          return await requireServices(services).rulesets.createDraftVersion(args.rulesetId, args.definition, auditActor(context));
+          return await requireServices(services).rulesets.createDraftVersion(tenantId(context), args.rulesetId, args.definition, auditActor(context));
         } catch (error) {
           throw toGraphQLError(error);
         }
@@ -280,7 +288,7 @@ export function createResolvers(services?: ApiServices) {
       updateDraftRulesetVersion: async (_parent: unknown, args: { versionId: string; definition: unknown }, context: AuthContext) => {
         requirePermission(context, "rulesets:write");
         try {
-          return await requireServices(services).rulesets.updateDraftVersion(args.versionId, args.definition, auditActor(context));
+          return await requireServices(services).rulesets.updateDraftVersion(tenantId(context), args.versionId, args.definition, auditActor(context));
         } catch (error) {
           throw toGraphQLError(error);
         }
@@ -297,7 +305,7 @@ export function createResolvers(services?: ApiServices) {
       publishRulesetVersion: async (_parent: unknown, args: { versionId: string }, context: AuthContext) => {
         requirePermission(context, "rulesets:publish");
         try {
-          return await requireServices(services).rulesets.publishVersion(args.versionId, auditActor(context));
+          return await requireServices(services).rulesets.publishVersion(tenantId(context), args.versionId, auditActor(context));
         } catch (error) {
           throw toGraphQLError(error);
         }
@@ -305,7 +313,7 @@ export function createResolvers(services?: ApiServices) {
       activateRulesetVersion: async (_parent: unknown, args: { versionId: string }, context: AuthContext) => {
         requirePermission(context, "rulesets:activate");
         try {
-          return await requireServices(services).rulesets.activateVersion(args.versionId, auditActor(context));
+          return await requireServices(services).rulesets.activateVersion(tenantId(context), args.versionId, auditActor(context));
         } catch (error) {
           throw toGraphQLError(error);
         }
@@ -339,6 +347,7 @@ export function createResolvers(services?: ApiServices) {
             throw new GraphQLError("facts must be a JSON array", { extensions: { code: "BAD_USER_INPUT" } });
           }
           return await requireServices(services).evaluations.evaluate({
+            tenantId: tenantId(context),
             rulesetId: args.input.rulesetId,
             versionId: args.input.versionId ?? undefined,
             evaluationId: args.input.evaluationId ?? undefined,

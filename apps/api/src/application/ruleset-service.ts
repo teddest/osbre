@@ -10,16 +10,16 @@ export class RulesetService {
     return validateRuleSet(definition);
   }
 
-  async createDraft(input: DraftRulesetInput, actor?: AuditActor): Promise<StoredRulesetVersion> {
-    return this.store.createDraft(input, actor);
+  async createDraft(tenantId: string, input: DraftRulesetInput, actor?: AuditActor): Promise<StoredRulesetVersion> {
+    return this.store.createDraft(tenantId, input, actor);
   }
 
-  async findRuleset(rulesetId: string) {
-    return this.store.findRuleset(rulesetId);
+  async findRuleset(tenantId: string, rulesetId: string) {
+    return this.store.findRuleset(tenantId, rulesetId);
   }
 
-  async listRulesets(input: { first?: number | null; after?: string | null; search?: string | null } = {}) {
-    const page = await this.store.listRulesets({
+  async listRulesets(tenantId: string, input: { first?: number | null; after?: string | null; search?: string | null } = {}) {
+    const page = await this.store.listRulesets(tenantId, {
       first: normalizePageSize(input.first),
       after: decodeCursor(input.after),
       search: input.search ?? undefined,
@@ -33,21 +33,21 @@ export class RulesetService {
     };
   }
 
-  async findVersion(versionId: string) {
-    return this.store.findVersion(versionId);
+  async findVersion(tenantId: string, versionId: string) {
+    return this.store.findVersion(tenantId, versionId);
   }
 
-  async findLatestVersion(rulesetId: string) {
-    return this.store.findLatestVersion(rulesetId);
+  async findLatestVersion(tenantId: string, rulesetId: string) {
+    return this.store.findLatestVersion(tenantId, rulesetId);
   }
 
-  async createDraftVersion(rulesetId: string, definition: unknown, actor?: AuditActor): Promise<StoredRulesetVersion> {
-    const ruleset = await this.store.findRuleset(rulesetId);
+  async createDraftVersion(tenantId: string, rulesetId: string, definition: unknown, actor?: AuditActor): Promise<StoredRulesetVersion> {
+    const ruleset = await this.store.findRuleset(tenantId, rulesetId);
     if (ruleset === null) {
       throw new ApplicationError("RULESET_NOT_FOUND", `Ruleset '${rulesetId}' was not found`);
     }
 
-    const latest = await this.store.findLatestVersion(rulesetId);
+    const latest = await this.store.findLatestVersion(tenantId, rulesetId);
     const nextVersion = (latest?.version ?? 0) + 1;
     const nextDefinition = typeof definition === "object" && definition !== null && !Array.isArray(definition)
       ? { ...definition, version: nextVersion }
@@ -57,11 +57,11 @@ export class RulesetService {
       throw new RuleValidationError(issues);
     }
 
-    return this.store.createDraftVersion(rulesetId, nextDefinition, actor);
+    return this.store.createDraftVersion(tenantId, rulesetId, nextDefinition, actor);
   }
 
-  async updateDraftVersion(versionId: string, definition: unknown, actor?: AuditActor): Promise<StoredRulesetVersion> {
-    const version = await this.requireVersion(versionId);
+  async updateDraftVersion(tenantId: string, versionId: string, definition: unknown, actor?: AuditActor): Promise<StoredRulesetVersion> {
+    const version = await this.requireVersion(tenantId, versionId);
     if (version.status !== "draft") {
       throw new ApplicationError(
         "RULESET_VERSION_NOT_EDITABLE",
@@ -74,7 +74,8 @@ export class RulesetService {
       throw new RuleValidationError(issues);
     }
 
-    const updated = await this.store.updateDraftVersion(versionId, definition, {
+    const updated = await this.store.updateDraftVersion(tenantId, versionId, definition, {
+      tenantId,
       rulesetId: version.rulesetId,
       eventType: "rulesetDraftUpdated",
       subjectType: "rulesetVersion",
@@ -91,8 +92,8 @@ export class RulesetService {
     return updated;
   }
 
-  async publishVersion(versionId: string, actor?: AuditActor): Promise<StoredRulesetVersion> {
-    const version = await this.requireVersion(versionId);
+  async publishVersion(tenantId: string, versionId: string, actor?: AuditActor): Promise<StoredRulesetVersion> {
+    const version = await this.requireVersion(tenantId, versionId);
     assertValidRuleSet(version.definition);
 
     if (version.status !== "draft") {
@@ -102,7 +103,8 @@ export class RulesetService {
       );
     }
 
-    return this.store.publishVersion(versionId, {
+    return this.store.publishVersion(tenantId, versionId, {
+      tenantId,
       rulesetId: version.rulesetId,
       eventType: "rulesetVersionPublished",
       subjectType: "rulesetVersion",
@@ -112,8 +114,8 @@ export class RulesetService {
     });
   }
 
-  async activateVersion(versionId: string, actor?: AuditActor): Promise<StoredRulesetVersion> {
-    const version = await this.requireVersion(versionId);
+  async activateVersion(tenantId: string, versionId: string, actor?: AuditActor): Promise<StoredRulesetVersion> {
+    const version = await this.requireVersion(tenantId, versionId);
     if (version.status !== "published" && version.status !== "retired" && version.status !== "active") {
       throw new ApplicationError(
         "RULESET_VERSION_NOT_ACTIVATABLE",
@@ -121,7 +123,8 @@ export class RulesetService {
       );
     }
 
-    return this.store.activateVersion(versionId, {
+    return this.store.activateVersion(tenantId, versionId, {
+      tenantId,
       rulesetId: version.rulesetId,
       eventType: "rulesetVersionActivated",
       subjectType: "rulesetVersion",
@@ -131,8 +134,8 @@ export class RulesetService {
     });
   }
 
-  private async requireVersion(versionId: string): Promise<StoredRulesetVersion> {
-    const version = await this.store.findVersion(versionId);
+  private async requireVersion(tenantId: string, versionId: string): Promise<StoredRulesetVersion> {
+    const version = await this.store.findVersion(tenantId, versionId);
     if (version === null) {
       throw new ApplicationError("RULESET_VERSION_NOT_FOUND", `Ruleset version '${versionId}' was not found`);
     }

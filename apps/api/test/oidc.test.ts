@@ -29,9 +29,13 @@ async function localIssuer() {
   if (!address || typeof address === "string") throw new Error("No local issuer address");
   issuer = `http://127.0.0.1:${address.port}/realms/test`;
 
-  const sign = (overrides: { issuer?: string; audience?: string; expiresAt?: number; key?: typeof privateKey } = {}) => {
+  const sign = (overrides: { issuer?: string; audience?: string; expiresAt?: number; key?: typeof privateKey; tenant?: string | string[] | null } = {}) => {
     const now = Math.floor(Date.now() / 1000);
-    return new SignJWT({ scope: "rulesets:read evaluations:read", roles: ["osbre-admin"] })
+    return new SignJWT({
+      scope: "rulesets:read evaluations:read",
+      roles: ["osbre-admin"],
+      tenant_id: overrides.tenant === undefined ? "tenant-alpha" : overrides.tenant,
+    })
       .setProtectedHeader({ alg: "RS256", kid: "local-key-1" })
       .setIssuer(overrides.issuer ?? issuer)
       .setAudience(overrides.audience ?? "osbre-api")
@@ -50,6 +54,7 @@ test("OIDC authenticator verifies JWTs and maps configured claims to permissions
   const authenticate = createOidcAuthenticator({
     issuer: local.issuer,
     audience: "osbre-api",
+    tenantClaim: "tenant_id",
     permissionClaim: "roles",
     permissionMap: {
       "rulesets:read": ["rulesets:read"],
@@ -61,6 +66,7 @@ test("OIDC authenticator verifies JWTs and maps configured claims to permissions
   const principal = await authenticate(await local.sign());
   assert.equal(principal.issuer, local.issuer);
   assert.equal(principal.subject, "test-subject");
+  assert.equal(principal.tenantId, "tenant-alpha");
   assert.deepEqual([...principal.permissions].sort(), [
     "evaluations:read",
     "evaluations:run",
@@ -75,6 +81,7 @@ test("OIDC authenticator rejects invalid issuer, audience, expiry, and signature
   const authenticate = createOidcAuthenticator({
     issuer: local.issuer,
     audience: "osbre-api",
+    tenantClaim: "tenant_id",
     permissionMap: {},
   });
   const wrongKey = await generateKeyPair("RS256");
@@ -83,6 +90,8 @@ test("OIDC authenticator rejects invalid issuer, audience, expiry, and signature
   await assert.rejects(authenticate(await local.sign({ audience: "other-api" })));
   await assert.rejects(authenticate(await local.sign({ expiresAt: Math.floor(Date.now() / 1000) - 1 })));
   await assert.rejects(authenticate(await local.sign({ key: wrongKey.privateKey })));
+  await assert.rejects(authenticate(await local.sign({ tenant: null })));
+  await assert.rejects(authenticate(await local.sign({ tenant: ["tenant-alpha", "tenant-beta"] })));
 });
 
 test("OIDC discovery requires an exact issuer match", async (t) => {
@@ -91,6 +100,7 @@ test("OIDC discovery requires an exact issuer match", async (t) => {
   const authenticate = createOidcAuthenticator({
     issuer: `${local.issuer}/wrong`,
     audience: "osbre-api",
+    tenantClaim: "tenant_id",
     permissionMap: {},
   });
   await assert.rejects(authenticate(await local.sign()));

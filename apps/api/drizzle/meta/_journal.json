@@ -15,6 +15,27 @@
       "when": 1796003172765,
       "tag": "0001_glossy_blackheart",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796004531950,
+      "tag": "0002_solid_captain_america",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796004701917,
+      "tag": "0003_swift_giant_girl",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796004743370,
+      "tag": "0004_furry_proudstar",
+      "breakpoints": true
     }
   ]
 }
