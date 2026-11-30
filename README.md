@@ -59,7 +59,7 @@ pnpm --filter @osbre/api build
 pnpm --filter @osbre/web build
 ```
 
-The Next.js UI supports authenticated ruleset browsing, version details, validation, and draft creation. Evaluations remain a placeholder until their GraphQL-backed workflow is implemented. Local development seeds active examples for:
+The Next.js UI supports authenticated ruleset browsing, version details, validation, draft creation, and evaluation of active immutable versions with input facts, results, metrics, commands, and execution traces. Local development seeds active examples for:
 
 - **Customer loyalty pricing:** 15% off gold-tier orders and 8% off silver-tier orders.
 - **Order shipping:** free standard shipping for subtotals of 75 or more; otherwise a 7.95 shipping rate.
