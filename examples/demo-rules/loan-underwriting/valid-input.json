@@ -1,0 +1,50 @@
+[
+  {
+    "id": "applicant-10",
+    "type": "applicant",
+    "data": {
+      "id": "applicant-10",
+      "employmentStatus": "full_time",
+      "debtToIncome": 0.22
+    }
+  },
+  {
+    "id": "application-10",
+    "type": "loan-application",
+    "data": {
+      "id": "application-10",
+      "applicantId": "applicant-10",
+      "productId": "personal-loan",
+      "requestedAmount": 12000
+    }
+  },
+  {
+    "id": "credit-applicant-10",
+    "type": "credit-report",
+    "data": {
+      "applicantId": "applicant-10",
+      "score": 742,
+      "delinquencyCount": 0
+    }
+  },
+  {
+    "id": "identity-applicant-10",
+    "type": "identity-check",
+    "data": {
+      "applicantId": "applicant-10",
+      "status": "verified"
+    }
+  },
+  {
+    "id": "product-personal-loan",
+    "type": "loan-product",
+    "data": {
+      "id": "personal-loan",
+      "minimumCreditScore": 620,
+      "preferredCreditScore": 700,
+      "maxAmount": 50000,
+      "maxDebtToIncome": 0.42,
+      "preferredDebtToIncome": 0.35
+    }
+  }
+]

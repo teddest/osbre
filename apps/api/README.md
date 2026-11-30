@@ -44,8 +44,10 @@ pnpm test:integration
 
 The initial schema includes rulesets, immutable ruleset versions, evaluation records, and
 audit events. The API's readiness probe checks PostgreSQL with `SELECT 1`. `seed:demo` idempotently
-adds active examples for customer loyalty pricing, shipping eligibility, and expense approvals;
-`pnpm dev` runs it automatically after migrations.
+adds active examples for customer loyalty pricing, shipping eligibility, expense approvals,
+multi-factor order fulfillment, and loan underwriting. `pnpm dev` runs it automatically after
+migrations. Valid and invalid fact fixtures are documented under
+[`../../examples/demo-rules`](../../examples/demo-rules).
 
 ## Core evaluator
 

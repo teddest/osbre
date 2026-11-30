@@ -1,6 +1,6 @@
 # OSBRE Web Console
 
-This is the Next.js App Router application in the OSBRE pnpm workspace. The console uses shadcn/ui's Base Nova preset, Tailwind CSS v4, and the Vercel-derived design tokens in the repository-root `DESIGN.md`. Authenticated users can browse/search rulesets, open version details, and validate or create draft definitions at `/rulesets`; evaluation workflows remain a placeholder.
+This is the Next.js App Router application in the OSBRE pnpm workspace. The console uses shadcn/ui's Base Nova preset, Tailwind CSS v4, and the Vercel-derived design tokens in the repository-root `DESIGN.md`. Authenticated users can browse/search rulesets, open version details, and validate or create draft definitions at `/rulesets`. The `/evaluations` workspace runs facts against active immutable versions and displays persisted results, metrics, commands, final facts, and the full execution trace.
 
 From the repository root, use `pnpm dev` to start the complete local stack. `pnpm dev:web` starts only Next.js and requires the API, Keycloak, Redis, and local env files to be configured and running already. Build/check commands:
 

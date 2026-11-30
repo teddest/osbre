@@ -44,7 +44,7 @@ pnpm test                # API core/unit coverage and web TypeScript check
 pnpm test:integration    # API persistence tests (requires PostgreSQL)
 pnpm db:up               # start PostgreSQL
 pnpm db:migrate           # apply API migrations
-pnpm seed:demo            # idempotently seed pricing, shipping, and expense rules
+pnpm seed:demo            # idempotently seed all demo rulesets
 pnpm db:studio            # open Drizzle Studio
 pnpm identity:up          # start local Keycloak
 pnpm identity:down        # stop local Keycloak and Redis
@@ -59,13 +59,15 @@ pnpm --filter @osbre/api build
 pnpm --filter @osbre/web build
 ```
 
-The Next.js UI supports authenticated ruleset browsing, version details, validation, and draft creation. Evaluations remain a placeholder until their GraphQL-backed workflow is implemented. Local development seeds active examples for:
+The Next.js UI supports authenticated ruleset browsing, version details, validation, draft creation, and evaluation of active immutable versions with input facts, results, metrics, commands, and execution traces. Local development seeds active examples for:
 
 - **Customer loyalty pricing:** 15% off gold-tier orders and 8% off silver-tier orders.
 - **Order shipping:** free standard shipping for subtotals of 75 or more; otherwise a 7.95 shipping rate.
 - **Expense approvals:** auto-approve below 1,000; request manager approval from 1,000 to 4,999; route 5,000 or more to an executive.
+- **Multi-factor order fulfillment:** join order, customer, inventory, and fraud facts; derive priority fulfillment or create a backorder.
+- **Loan underwriting:** evaluate linked application, applicant, credit, identity, loan product, and fraud facts to approve, decline, or route a case for review. See the [valid and invalid input fixtures](examples/demo-rules/loan-underwriting/).
 
-`pnpm seed:demo` safely adds any missing examples to an existing local database. OIDC authentication and operation-level permissions are enforced, but review deployment configuration, audit actor attribution, trace redaction, and data-level authorization before exposing the service publicly.
+`pnpm seed:demo` safely adds any missing examples to an existing local database. Valid and invalid fact fixtures for each seed are in [`examples/demo-rules`](examples/demo-rules). OIDC authentication and operation-level permissions are enforced, but review deployment configuration, audit actor attribution, trace redaction, and data-level authorization before exposing the service publicly.
 
 ## API
 

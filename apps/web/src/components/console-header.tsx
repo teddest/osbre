@@ -19,7 +19,7 @@ export function ConsoleHeader({ identity }: { identity: string }) {
           <Link className="rounded-control px-osbre-sm py-osbre-xs text-osbre-body text-muted-foreground hover:bg-secondary hover:text-foreground" href="/rulesets">
             Rulesets
           </Link>
-          <Link className="rounded-control px-osbre-sm py-osbre-xs text-osbre-body text-muted-foreground hover:bg-secondary hover:text-foreground" href="/#evaluations">
+          <Link className="rounded-control px-osbre-sm py-osbre-xs text-osbre-body text-muted-foreground hover:bg-secondary hover:text-foreground" href="/evaluations">
             Evaluations
           </Link>
           <span className="hidden px-osbre-sm text-osbre-small text-muted-foreground sm:inline">

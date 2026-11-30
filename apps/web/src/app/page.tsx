@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Activity, ArrowRight, Blocks } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import { ConsoleHeader } from "@/components/console-header";
 import {
   Card,
@@ -71,10 +71,10 @@ export default async function HomePage() {
                     </>
                   ) : (
                     <>
-                      <span className="font-mono text-osbre-small text-muted-foreground">Not connected</span>
-                      <Button disabled size="sm" variant="outline">
-                        Coming soon <ArrowRight aria-hidden="true" />
-                      </Button>
+                      <span className="font-mono text-osbre-small text-muted-foreground">API connected</span>
+                      <Link className={buttonVariants({ size: "sm", variant: "outline" })} href="/evaluations">
+                        Run evaluation <ArrowRight aria-hidden="true" />
+                      </Link>
                     </>
                   )}
                 </CardFooter>
@@ -91,10 +91,10 @@ export default async function HomePage() {
               </p>
               <CardTitle>Built around the OSBRE API</CardTitle>
               <CardDescription>
-                Ruleset browsing, validation, and draft creation use the authenticated GraphQL API.
+                Ruleset workflows and persisted evaluations use the authenticated GraphQL API.
               </CardDescription>
             </div>
-            <Badge variant="secondary">Evaluations next</Badge>
+            <Link className={buttonVariants({ variant: "outline" })} href="/evaluations">Open evaluations <ArrowRight aria-hidden="true" /></Link>
           </CardContent>
         </Card>
       </main>
