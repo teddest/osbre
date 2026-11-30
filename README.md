@@ -46,6 +46,7 @@ pnpm test:e2e            # local-stack browser smoke test (requires E2E_USERNAME
 pnpm db:up               # start PostgreSQL
 pnpm db:migrate           # apply API migrations
 pnpm seed:demo            # idempotently seed all demo rulesets
+pnpm evaluations:prune    # delete evaluations past EVALUATION_RETENTION_DAYS
 pnpm db:studio            # open Drizzle Studio
 pnpm identity:up          # start local Keycloak
 pnpm identity:down        # stop local Keycloak and Redis
@@ -68,7 +69,7 @@ The Next.js UI supports authenticated ruleset browsing, version details, validat
 - **Multi-factor order fulfillment:** join order, customer, inventory, and fraud facts; derive priority fulfillment or create a backorder.
 - **Loan underwriting:** evaluate linked application, applicant, credit, identity, loan product, and fraud facts to approve, decline, or route a case for review. See the [valid and invalid input fixtures](examples/demo-rules/loan-underwriting/).
 
-`pnpm seed:demo` safely adds any missing examples to an existing local database. Valid and invalid fact fixtures for each seed are in [`examples/demo-rules`](examples/demo-rules). OIDC authentication and operation-level permissions are enforced, but review deployment configuration, audit actor attribution, trace redaction, and data-level authorization before exposing the service publicly.
+`pnpm seed:demo` safely adds any missing examples to an existing local database. Valid and invalid fact fixtures for each seed are in [`examples/demo-rules`](examples/demo-rules). OIDC authentication and operation-level permissions are enforced. Audit events and evaluation records include actor attribution, and evaluation data is key-redacted before response and persistence. OSBRE is currently a single shared workspace: permissions apply to the whole dataset, with no tenant isolation. Before public or multi-customer deployment, review deployment configuration, set domain-specific `EVALUATION_REDACT_KEYS`, and implement tenant isolation if customers must not share data.
 
 ## API
 

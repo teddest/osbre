@@ -10,7 +10,8 @@ import {
   type TraceMode,
 } from "../core/index.js";
 import { ApplicationError } from "./errors.js";
-import type { EvaluationStore, RulesetStore, StoredRulesetVersion } from "./ports.js";
+import type { AuditActor, EvaluationStore, RulesetStore, StoredRulesetVersion } from "./ports.js";
+import { parseEvaluationRedactedKeys, redactEvaluationData } from "./evaluation-privacy.js";
 
 export interface EvaluateInput {
   evaluationId?: string;
@@ -19,12 +20,14 @@ export interface EvaluateInput {
   facts: Fact[];
   traceMode?: TraceMode;
   limits?: Partial<EvaluationLimits>;
+  actor?: AuditActor;
 }
 
 export class EvaluationService {
   constructor(
     private readonly rulesets: RulesetStore,
     private readonly evaluations: EvaluationStore,
+    private readonly redactedKeys: ReadonlySet<string> = parseEvaluationRedactedKeys(undefined),
   ) {}
 
   async evaluate(input: EvaluateInput): Promise<EvaluationResult> {
@@ -34,7 +37,8 @@ export class EvaluationService {
       id: evaluationId,
       rulesetVersionId: version.id,
       strategy: "reference",
-      inputSnapshot: input.facts as unknown as JsonValue,
+      inputSnapshot: redactEvaluationData(input.facts as unknown as JsonValue, this.redactedKeys),
+      actor: input.actor,
     });
 
     try {
@@ -45,15 +49,14 @@ export class EvaluationService {
         traceMode: input.traceMode,
         limits: input.limits,
       });
-      await this.evaluations.completeEvaluation(evaluationId, result);
-      return result;
+      const safeResult = redactEvaluationData(result as unknown as JsonValue, this.redactedKeys) as unknown as EvaluationResult;
+      await this.evaluations.completeEvaluation(evaluationId, safeResult);
+      return safeResult;
     } catch (error) {
-      const failure = error instanceof RuleValidationError
-        ? { code: error.code, message: error.message }
-        : error instanceof Error
-          ? { code: "EVALUATION_FAILED", message: error.message }
-          : { code: "EVALUATION_FAILED", message: "Evaluation failed" };
-      await this.evaluations.failEvaluation(evaluationId, failure);
+      await this.evaluations.failEvaluation(evaluationId, {
+        code: error instanceof RuleValidationError ? error.code : "EVALUATION_FAILED",
+        message: "Evaluation failed; details are omitted to protect input data.",
+      });
       throw error;
     }
   }
@@ -64,13 +67,14 @@ export class EvaluationService {
     traceMode?: TraceMode;
     limits?: Partial<EvaluationLimits>;
   }): EvaluationResult {
-    return evaluateReference({
+    const result = evaluateReference({
       evaluationId: `preview-${randomUUID()}`,
       ruleset: input.definition as RuleSet,
       facts: input.facts,
       traceMode: input.traceMode,
       limits: input.limits,
     });
+    return redactEvaluationData(result as unknown as JsonValue, this.redactedKeys) as unknown as EvaluationResult;
   }
 
   async findEvaluation(evaluationId: string) {
@@ -78,7 +82,11 @@ export class EvaluationService {
     if (evaluation === null) {
       throw new ApplicationError("EVALUATION_NOT_FOUND", `Evaluation '${evaluationId}' was not found`);
     }
-    return evaluation;
+    if (evaluation.result === null) return evaluation;
+    return {
+      ...evaluation,
+      result: redactEvaluationData(evaluation.result as unknown as JsonValue, this.redactedKeys) as unknown as EvaluationResult,
+    };
   }
 
   private async selectVersion(input: EvaluateInput): Promise<StoredRulesetVersion> {

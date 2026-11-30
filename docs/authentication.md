@@ -48,7 +48,11 @@ Authorization is enforced in API service/resolver boundaries, not only by hiding
 
 Map configured token scopes and/or configured group/role claims to these application permissions. The claim name, parsing rules, and permission mapping are deployment configuration. Do not assume a provider-specific claim such as Keycloak's `realm_access` or `resource_access`; do not grant access based only on email domain or an unverified profile field. Authorization is deny-by-default, and a permission not mapped to the principal is denied. Apply ownership/tenant boundaries in addition to these coarse permissions if OSBRE introduces multi-tenant data.
 
-Keep `/livez` and `/readyz` public. GraphQL introspection is a deployment policy, not an authentication bypass. Do not include credentials, raw tokens, full claims, or sensitive input facts in GraphQL errors, application logs, or audit records. When audit actor attribution is added to lifecycle events, use `(iss, sub)` plus a minimal display label only when useful. Current audit records do not yet persist the authenticated actor; add that before relying on audit trails for accountability. Redact evaluation traces according to the data policy before exposing them.
+Keep `/livez` and `/readyz` public. GraphQL introspection is a deployment policy, not an authentication bypass. Do not include credentials, raw tokens, full claims, or sensitive input facts in GraphQL errors, application logs, or audit records. Lifecycle audit events and evaluation records persist the authenticated actor as `(iss, sub)` and an optional display label. This is attribution, not a tenant boundary.
+
+OSBRE currently implements a **single shared workspace**: a principal granted a read permission can read all rulesets or evaluations; a principal granted a write/run permission can operate on the shared dataset. Operation permissions are enforced server-side, but there is no per-user ownership or tenant isolation. Do not use this deployment model when customers must be isolated from one another; implement and configure tenant boundaries before onboarding them.
+
+Evaluation data is recursively redacted before it is returned or stored; reads also redact historical records under the current configuration. Existing rows are not rewritten by the schema migration and may retain original values in the database until pruned. The default sensitive property names are `password`, `token`, `secret`, `ssn`, `socialSecurityNumber`, `email`, `phone`, and `dateOfBirth` (matching is case-insensitive and ignores `_` and `-`). Add domain-specific names with `EVALUATION_REDACT_KEYS`, a JSON array of property names. Redaction is name-based, not semantic: it cannot detect sensitive values under unconfigured keys, identifiers embedded in strings, or values encoded in other formats. Review the data schema and add every sensitive key used by your rules before deployment; do not treat this as a substitute for a data classification policy. Evaluation failures are stored with a generic message so exception text cannot inadvertently retain submitted facts. Evaluation records are not automatically expired by the API. Set `EVALUATION_RETENTION_DAYS` and schedule `pnpm evaluations:prune` (for example, with a daily deployment job) to delete records older than the configured window. Apply an appropriate retention policy to database backups separately.
 
 ## Configuration contract for the implementation
 
@@ -65,6 +69,8 @@ Use server-side environment/configuration values (never `NEXT_PUBLIC_` variables
 | `OIDC_ALLOWED_ALGORITHMS` | Comma-separated JWT signing algorithms from the supported secure allow-list; defaults to `RS256,ES256`. |
 | `OIDC_PERMISSION_CLAIM` | Optional configured claim containing group/role values, if scopes alone are insufficient. |
 | `OIDC_PERMISSION_MAP` | Deployment mapping from configured external scope/group values to OSBRE permissions. |
+| `EVALUATION_REDACT_KEYS` | Optional JSON array of additional evaluation property names to redact recursively before response and persistence. |
+| `EVALUATION_RETENTION_DAYS` | Positive integer used by the scheduled `pnpm evaluations:prune` maintenance command to delete older evaluation records. |
 | `OIDC_REDIRECT_URI` | Exact web callback URL registered with the OIDC provider. |
 | `OIDC_POST_LOGOUT_REDIRECT_URI` | Exact post-logout redirect URL registered with the OIDC provider. |
 | `SESSION_REDIS_URL` | Redis connection string for web sessions (`rediss://` with TLS outside local development). |
@@ -137,4 +143,4 @@ For containers that later need to call Keycloak, ensure the configured issuer UR
 - Protected GraphQL operations enforce permission mappings server-side; unauthenticated and forbidden responses are distinct and stable.
 - Logout invalidates the local session; same-origin checks protect logout and GraphQL BFF POSTs, server logs redact authorization/cookie headers, and health probes remain public.
 - Local developer setup can start Keycloak through Compose and discover the `osbre` realm without modifying application code.
-- Deployment documentation distinguishes implemented operation-level permissions from remaining audit actor attribution, data-level authorization, and trace-redaction work.
+- Deployment documentation distinguishes operation-level permissions from the current shared-workspace data-access model and explains the limits of key-based evaluation redaction.

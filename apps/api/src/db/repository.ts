@@ -1,6 +1,7 @@
 import { and, desc, eq, ilike, lt, or } from "drizzle-orm";
-import type { EvaluationResult, JsonObject } from "../core/index.js";
+import type { EvaluationResult } from "../core/index.js";
 import type {
+  AuditActor,
   AuditEventInput,
   DraftRulesetInput,
   EvaluationStore,
@@ -43,10 +44,23 @@ function mapEvaluation(value: typeof evaluations.$inferSelect): StoredEvaluation
   };
 }
 
+function auditValues(input: AuditEventInput) {
+  return {
+    rulesetId: input.rulesetId,
+    eventType: input.eventType,
+    subjectType: input.subjectType,
+    subjectId: input.subjectId,
+    details: input.details,
+    actorIssuer: input.actor?.issuer,
+    actorSubject: input.actor?.subject,
+    actorDisplayName: input.actor?.displayName,
+  };
+}
+
 export class DrizzleRulePersistence implements RulePersistence, RulesetStore, EvaluationStore {
   constructor(private readonly database: Database) {}
 
-  async createDraft(input: DraftRulesetInput): Promise<StoredRulesetVersion> {
+  async createDraft(input: DraftRulesetInput, actor?: AuditActor): Promise<StoredRulesetVersion> {
     return this.database.transaction(async (tx) => {
       const [ruleset] = await tx.insert(rulesets).values({
         key: input.key,
@@ -59,6 +73,14 @@ export class DrizzleRulePersistence implements RulePersistence, RulesetStore, Ev
         definition: input.definition,
         status: "draft",
       }).returning();
+      await tx.insert(auditEvents).values(auditValues({
+        rulesetId: ruleset.id,
+        eventType: "rulesetDraftCreated",
+        subjectType: "rulesetVersion",
+        subjectId: version.id,
+        actor,
+        details: { version: 1 },
+      }));
       return mapVersion(version);
     });
   }
@@ -119,19 +141,30 @@ export class DrizzleRulePersistence implements RulePersistence, RulesetStore, Ev
     };
   }
 
-  async createDraftVersion(rulesetId: string, definition: unknown): Promise<StoredRulesetVersion> {
-    const [latest] = await this.database.select({ version: rulesetVersions.version })
-      .from(rulesetVersions)
-      .where(eq(rulesetVersions.rulesetId, rulesetId))
-      .orderBy(desc(rulesetVersions.version))
-      .limit(1);
-    const [version] = await this.database.insert(rulesetVersions).values({
-      rulesetId,
-      version: (latest?.version ?? 0) + 1,
-      definition,
-      status: "draft",
-    }).returning();
-    return mapVersion(version);
+  async createDraftVersion(rulesetId: string, definition: unknown, actor?: AuditActor): Promise<StoredRulesetVersion> {
+    return this.database.transaction(async (tx) => {
+      const [latest] = await tx.select({ version: rulesetVersions.version })
+        .from(rulesetVersions)
+        .where(eq(rulesetVersions.rulesetId, rulesetId))
+        .orderBy(desc(rulesetVersions.version))
+        .limit(1);
+      const versionNumber = (latest?.version ?? 0) + 1;
+      const [version] = await tx.insert(rulesetVersions).values({
+        rulesetId,
+        version: versionNumber,
+        definition,
+        status: "draft",
+      }).returning();
+      await tx.insert(auditEvents).values(auditValues({
+        rulesetId,
+        eventType: "rulesetDraftCreated",
+        subjectType: "rulesetVersion",
+        subjectId: version.id,
+        actor,
+        details: { version: versionNumber },
+      }));
+      return mapVersion(version);
+    });
   }
 
   async updateDraftVersion(
@@ -145,7 +178,7 @@ export class DrizzleRulePersistence implements RulePersistence, RulesetStore, Ev
         .where(and(eq(rulesetVersions.id, versionId), eq(rulesetVersions.status, "draft")))
         .returning();
       if (version === undefined) return null;
-      await tx.insert(auditEvents).values(audit);
+      await tx.insert(auditEvents).values(auditValues(audit));
       return mapVersion(version);
     });
   }
@@ -156,7 +189,7 @@ export class DrizzleRulePersistence implements RulePersistence, RulesetStore, Ev
         .set({ status: "published", publishedAt: new Date() })
         .where(eq(rulesetVersions.id, versionId))
         .returning();
-      await tx.insert(auditEvents).values(audit);
+      await tx.insert(auditEvents).values(auditValues(audit));
       return mapVersion(version);
     });
   }
@@ -177,19 +210,13 @@ export class DrizzleRulePersistence implements RulePersistence, RulesetStore, Ev
       await tx.update(rulesets)
         .set({ activeVersionId: versionId, updatedAt: new Date() })
         .where(eq(rulesets.id, selected.rulesetId));
-      await tx.insert(auditEvents).values(audit);
+      await tx.insert(auditEvents).values(auditValues(audit));
       return mapVersion(active);
     });
   }
 
-  async recordAuditEvent(input: {
-    rulesetId: string;
-    eventType: string;
-    subjectType: string;
-    subjectId: string;
-    details?: JsonObject;
-  }): Promise<void> {
-    await this.database.insert(auditEvents).values(input);
+  async recordAuditEvent(input: AuditEventInput): Promise<void> {
+    await this.database.insert(auditEvents).values(auditValues(input));
   }
 
   async createEvaluation(input: {
@@ -197,12 +224,16 @@ export class DrizzleRulePersistence implements RulePersistence, RulesetStore, Ev
     rulesetVersionId: string;
     strategy: "reference";
     inputSnapshot: unknown;
+    actor?: AuditActor;
   }): Promise<StoredEvaluation> {
     const [evaluation] = await this.database.insert(evaluations).values({
       id: input.id,
       rulesetVersionId: input.rulesetVersionId,
       strategy: input.strategy,
       inputSnapshot: input.inputSnapshot,
+      actorIssuer: input.actor?.issuer,
+      actorSubject: input.actor?.subject,
+      actorDisplayName: input.actor?.displayName,
       status: "running",
     }).returning();
     return mapEvaluation(evaluation);
