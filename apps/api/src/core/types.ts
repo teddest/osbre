@@ -104,10 +104,26 @@ export interface Rule {
   actions: Action[];
 }
 
+export type HitPolicy = "first" | "collect";
+export type DecisionTableCell = JsonValue | { kind: "any" };
+
+export interface DecisionTable {
+  kind: "decisionTable";
+  id: string;
+  version: number;
+  operatorVersion: "v1";
+  hitPolicy: HitPolicy;
+  factType: string;
+  binding: string;
+  columns: Array<{ id: string; path: string; operator: ComparisonOperator }>;
+  rows: Array<{ id: string; cells: DecisionTableCell[]; commandType: string; payload: TemplateObject }>;
+}
+
 export interface RuleSet {
   id: string;
   version: number;
   operatorVersion: "v1";
+  hitPolicy?: HitPolicy;
   rules: Rule[];
 }
 

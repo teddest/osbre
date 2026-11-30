@@ -56,6 +56,42 @@ test("signs in, evaluates loan underwriting facts, and reads the persisted trace
   await expect(page.getByText("No commands were emitted for these facts.")).toBeVisible();
   const invalidEvaluationId = await readEvaluationId(page);
   await expectPersistedEvaluation(page, invalidEvaluationId, 0);
+
+  const tableKey = `decision-table-${Date.now()}`;
+  const tableName = `Decision Table ${tableKey}`;
+  await page.goto("/rulesets/new");
+  await page.getByLabel("Key").fill(tableKey);
+  await page.getByLabel("Name").fill(tableName);
+  await page.getByRole("button", { name: "Use decision table starter" }).click();
+  await expect(page.getByLabel("JSON definition")).toHaveValue(/"kind": "decisionTable"/);
+  await page.getByRole("button", { name: "Create draft" }).click();
+  await expect(page).toHaveURL(/\/rulesets\?created=1$/);
+  await page.getByRole("link", { name: tableName, exact: true }).click();
+
+  await expect(page.getByRole("heading", { name: "Decision table", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Review JSON" }).click();
+  const tableJsonDialog = page.getByRole("dialog", { name: "Review decision table JSON" });
+  await expect(tableJsonDialog).toContainText('"kind": "decisionTable"');
+  await tableJsonDialog.getByRole("button", { name: "Close" }).click();
+  await page.getByRole("combobox", { name: "Hit policy" }).click();
+  await page.getByRole("option", { name: "All matching rows" }).click();
+  await page.getByRole("textbox", { name: "Row 1 command type" }).fill("freeShippingUpdated");
+  await page.getByRole("button", { name: "Preview table" }).click();
+  await expect(page.getByText("freeShippingUpdated", { exact: true })).toBeVisible();
+  await expect(page.getByText(/"orderId": "sample-fact"/)).toBeVisible();
+  await page.getByRole("button", { name: "Save draft" }).click();
+  await expect(page.getByRole("button", { name: "Publish draft" })).toBeEnabled();
+  await page.getByRole("button", { name: "Publish draft" }).click();
+  await page.getByRole("button", { name: "Activate version" }).click();
+
+  await page.goto("/evaluations");
+  await page.getByRole("combobox", { name: "Ruleset version" }).click();
+  await page.getByRole("option", { name: new RegExp(tableName) }).click();
+  await page.getByRole("textbox", { name: /Input facts/ }).fill(JSON.stringify([
+    { id: "decision-table-order", type: "order", data: { id: "decision-table-order", subtotal: 90 } },
+  ], null, 2));
+  await page.getByRole("button", { name: "Run evaluation" }).click();
+  await expect(page.getByText("freeShippingUpdated", { exact: true })).toBeVisible();
 });
 
 async function readEvaluationId(page: import("@playwright/test").Page): Promise<string> {

@@ -166,7 +166,7 @@ export function EvaluationWorkbench({ targets }: { targets: EvaluationTarget[] }
               name="target"
               required
             >
-              <div className="grid gap-osbre-xxs">
+              <div className="grid min-w-0 gap-osbre-xxs">
                 <SelectLabel>Ruleset version</SelectLabel>
                 <SelectTrigger aria-label="Ruleset version" id="evaluation-target">
                   <SelectValue placeholder="Choose a ruleset version" />

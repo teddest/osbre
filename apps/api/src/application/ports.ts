@@ -1,4 +1,4 @@
-import type { EvaluationResult, JsonObject, JsonValue, RuleSet } from "../core/index.js";
+import { toExecutableRuleSet, type EvaluationResult, type JsonObject, type JsonValue, type RuleSet } from "../core/index.js";
 
 export type RulesetVersionStatus = "draft" | "published" | "active" | "retired";
 export type EvaluationStatus = "running" | "completed" | "failed" | "limited";
@@ -95,5 +95,5 @@ export interface EvaluationStore {
 export interface RulePersistence extends RulesetStore, EvaluationStore {}
 
 export function toRuleSet(definition: unknown): RuleSet {
-  return definition as RuleSet;
+  return toExecutableRuleSet(definition);
 }

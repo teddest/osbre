@@ -9,7 +9,7 @@ import type {
   StoredRuleset,
   StoredRulesetVersion,
 } from "../src/application/index.js";
-import type { EvaluationResult, Fact, JsonObject } from "../src/core/index.js";
+import type { DecisionTable, EvaluationResult, Fact, JsonObject } from "../src/core/index.js";
 
 class MemoryPersistence implements RulePersistence {
   readonly rulesets = new Map<string, StoredRuleset>();
@@ -140,6 +140,20 @@ const definition = {
 
 const facts: Fact[] = [{ id: "customer-1", type: "customer", data: { id: "customer-1" } }];
 const tenantId = "tenant-a";
+const decisionTable: DecisionTable = {
+  kind: "decisionTable",
+  id: "shipping-table",
+  version: 1,
+  operatorVersion: "v1",
+  hitPolicy: "first",
+  factType: "order",
+  binding: "order",
+  columns: [{ id: "subtotal", path: "subtotal", operator: "greaterThanOrEqual" }],
+  rows: [
+    { id: "free-shipping", cells: [75], commandType: "freeShipping", payload: { orderId: { $path: "order.id" } } },
+    { id: "standard-shipping", cells: [{ kind: "any" }], commandType: "chargeShipping", payload: { amount: 7.95 } },
+  ],
+};
 
 test("publishes, activates, and evaluates an immutable ruleset version", async () => {
   const persistence = new MemoryPersistence();
@@ -157,6 +171,22 @@ test("publishes, activates, and evaluates an immutable ruleset version", async (
   assert.equal(result.commands[0]?.type, "welcome");
   assert.equal((await evaluations.findEvaluation(tenantId, "evaluation-1")).status, "completed");
   assert.deepEqual(persistence.audits.map((audit) => audit.eventType), ["rulesetVersionPublished", "rulesetVersionActivated"]);
+});
+
+test("validates, previews, publishes, and evaluates a native decision table", async () => {
+  const persistence = new MemoryPersistence();
+  const rulesets = new RulesetService(persistence);
+  const evaluations = new EvaluationService(persistence, persistence);
+  const orderFacts: Fact[] = [{ id: "order-1", type: "order", data: { id: "order-1", subtotal: 100 } }];
+
+  assert.deepEqual(rulesets.validate(decisionTable), []);
+  assert.equal(evaluations.preview({ definition: decisionTable, facts: orderFacts }).commands[0]?.type, "freeShipping");
+  const draft = await rulesets.createDraft(tenantId, { key: "shipping", name: "Shipping", definition: decisionTable });
+  const published = await rulesets.publishVersion(tenantId, draft.id);
+  await rulesets.activateVersion(tenantId, published.id);
+  const result = await evaluations.evaluate({ tenantId, rulesetId: draft.rulesetId, facts: orderFacts });
+  assert.equal(result.commands[0]?.type, "freeShipping");
+  assert.equal(result.metrics.firedRuleCount, 1);
 });
 
 test("isolates rulesets, versions, and evaluation records by tenant", async () => {

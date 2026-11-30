@@ -338,7 +338,7 @@ export function evaluate(request: EvaluationRequest): EvaluationResult {
       }
     }
 
-    if (status === "limited") {
+    if (status === "limited" || request.ruleset.hitPolicy === "first") {
       break;
     }
   }
