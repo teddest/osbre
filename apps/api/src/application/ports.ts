@@ -54,6 +54,7 @@ export interface RulesetStore {
   findActiveVersion(rulesetId: string): Promise<StoredRulesetVersion | null>;
   listRulesets(input: { first: number; after?: RulesetCursor; search?: string }): Promise<StoredRulesetPage>;
   createDraftVersion(rulesetId: string, definition: unknown): Promise<StoredRulesetVersion>;
+  updateDraftVersion(versionId: string, definition: unknown, audit: AuditEventInput): Promise<StoredRulesetVersion | null>;
   publishVersion(versionId: string, audit: AuditEventInput): Promise<StoredRulesetVersion>;
   activateVersion(versionId: string, audit: AuditEventInput): Promise<StoredRulesetVersion>;
   recordAuditEvent(input: AuditEventInput): Promise<void>;
