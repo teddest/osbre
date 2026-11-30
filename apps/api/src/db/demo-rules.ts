@@ -1,4 +1,5 @@
 import type { RuleSet } from "../core/index.js";
+import { loanUnderwritingDefinition } from "./demo-loan-underwriting.js";
 
 export interface DemoRuleset {
   key: string;
@@ -195,5 +196,151 @@ export const demoRulesets: DemoRuleset[] = [
         },
       ],
     },
+  },
+  {
+    key: "order-fulfillment",
+    name: "Multi-factor order fulfillment",
+    description: "Join order, customer, inventory, and fraud facts to prioritize eligible shipments or create backorders.",
+    definition: {
+      id: "order-fulfillment",
+      version: 1,
+      operatorVersion: "v1",
+      rules: [
+        {
+          id: "prepare-priority-fulfillment",
+          priority: 100,
+          when: [
+            { type: "order", binding: "order" },
+            { type: "customer", binding: "customer" },
+            { type: "inventory", binding: "inventory" },
+          ],
+          condition: {
+            kind: "all",
+            conditions: [
+              {
+                kind: "compare",
+                operator: "equals",
+                left: { kind: "path", binding: "order", path: "customerId" },
+                right: { kind: "path", binding: "customer", path: "id" },
+              },
+              {
+                kind: "compare",
+                operator: "equals",
+                left: { kind: "path", binding: "order", path: "sku" },
+                right: { kind: "path", binding: "inventory", path: "sku" },
+              },
+              {
+                kind: "compare",
+                operator: "lessThanOrEqual",
+                left: { kind: "path", binding: "order", path: "quantity" },
+                right: { kind: "path", binding: "inventory", path: "available" },
+              },
+              {
+                kind: "compare",
+                operator: "greaterThanOrEqual",
+                left: { kind: "path", binding: "order", path: "subtotal" },
+                right: { kind: "literal", value: 75 },
+              },
+              {
+                kind: "any",
+                conditions: [
+                  {
+                    kind: "compare",
+                    operator: "equals",
+                    left: { kind: "path", binding: "customer", path: "tier" },
+                    right: { kind: "literal", value: "gold" },
+                  },
+                  {
+                    kind: "compare",
+                    operator: "equals",
+                    left: { kind: "path", binding: "customer", path: "tier" },
+                    right: { kind: "literal", value: "silver" },
+                  },
+                ],
+              },
+              {
+                kind: "notExists",
+                pattern: {
+                  type: "fraud-review",
+                  binding: "fraud",
+                  where: {
+                    kind: "compare",
+                    operator: "equals",
+                    left: { kind: "path", binding: "fraud", path: "orderId" },
+                    right: { kind: "path", binding: "order", path: "id" },
+                  },
+                },
+              },
+            ],
+          },
+          actions: [{
+            kind: "assertFact",
+            type: "priority-fulfillment-ready",
+            data: {
+              orderId: { $path: "order.id" },
+              customerId: { $path: "customer.id" },
+              warehouseId: { $path: "inventory.warehouseId" },
+              serviceLevel: "priority",
+            },
+          }],
+        },
+        {
+          id: "dispatch-priority-fulfillment",
+          priority: 90,
+          when: [{ type: "priority-fulfillment-ready", binding: "fulfillment" }],
+          actions: [{
+            kind: "emitCommand",
+            type: "dispatchOrder",
+            payload: {
+              orderId: { $path: "fulfillment.orderId" },
+              customerId: { $path: "fulfillment.customerId" },
+              warehouseId: { $path: "fulfillment.warehouseId" },
+              serviceLevel: { $path: "fulfillment.serviceLevel" },
+            },
+          }],
+        },
+        {
+          id: "backorder-out-of-stock-item",
+          priority: 50,
+          when: [
+            { type: "order", binding: "order" },
+            { type: "inventory", binding: "inventory" },
+          ],
+          condition: {
+            kind: "all",
+            conditions: [
+              {
+                kind: "compare",
+                operator: "equals",
+                left: { kind: "path", binding: "order", path: "sku" },
+                right: { kind: "path", binding: "inventory", path: "sku" },
+              },
+              {
+                kind: "compare",
+                operator: "greaterThan",
+                left: { kind: "path", binding: "order", path: "quantity" },
+                right: { kind: "path", binding: "inventory", path: "available" },
+              },
+            ],
+          },
+          actions: [{
+            kind: "emitCommand",
+            type: "createBackorder",
+            payload: {
+              orderId: { $path: "order.id" },
+              sku: { $path: "order.sku" },
+              requested: { $path: "order.quantity" },
+              available: { $path: "inventory.available" },
+            },
+          }],
+        },
+      ],
+    },
+  },
+  {
+    key: "loan-underwriting",
+    name: "Loan underwriting workflow",
+    description: "Make explainable approve, decline, or manual-review decisions from linked applicant, application, credit, identity, product, and fraud facts.",
+    definition: loanUnderwritingDefinition,
   },
 ];

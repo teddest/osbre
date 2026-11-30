@@ -1,0 +1,30 @@
+[
+  {
+    "id": "order-1001",
+    "type": "order",
+    "data": {
+      "id": "order-1001",
+      "customerId": "customer-42",
+      "sku": "keyboard-pro",
+      "quantity": 2,
+      "subtotal": 180
+    }
+  },
+  {
+    "id": "customer-42",
+    "type": "customer",
+    "data": {
+      "id": "customer-42",
+      "tier": "gold"
+    }
+  },
+  {
+    "id": "stock-keyboard-pro",
+    "type": "inventory",
+    "data": {
+      "sku": "keyboard-pro",
+      "available": 8,
+      "warehouseId": "warehouse-west"
+    }
+  }
+]
