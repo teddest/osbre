@@ -5,6 +5,7 @@ import { CircleAlert, CircleCheck, LoaderCircle, Play } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Select, SelectContent, SelectIcon, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { previewDraft, type DraftPreviewState } from "./actions";
 
 interface RuleDraft {
@@ -73,37 +74,44 @@ export function DraftTester({ definition, rules }: { definition: unknown; rules:
       <CardContent className="space-y-osbre-md">
         <form action={formAction} className={rules.length > 1 ? "grid items-end gap-osbre-md md:grid-cols-[1fr_1fr_auto]" : "grid items-end gap-osbre-md md:grid-cols-[1fr_auto]"}>
           {rules.length > 1 && (
-            <label className="grid gap-osbre-xxs text-osbre-body font-medium">
-              Choose a rule to test
-              <select
-                className={fieldClass}
-                onChange={(event) => {
-                  const index = Number(event.target.value);
-                  setSelectedIndex(index);
-                  setSample({ index, value: rules[index]?.value ?? "" });
-                }}
-                value={currentIndex}
-              >
-                {rules.map((rule, index) => <option key={`${rule.id}-${index}`} value={index}>{rule.id}</option>)}
-              </select>
-            </label>
+            <div className="grid gap-osbre-xxs">
+              <Select onValueChange={(value) => {
+                if (value === null) return;
+                const index = Number(value);
+                setSelectedIndex(index);
+                setSample({ index, value: rules[index]?.value ?? "" });
+              }} value={String(currentIndex)}>
+                <SelectLabel>Choose a rule to test</SelectLabel>
+                <SelectTrigger aria-label="Choose a rule to test"><SelectValue /><SelectIcon /></SelectTrigger>
+                <SelectContent>
+                  {rules.map((rule, index) => <SelectItem key={`${rule.id}-${index}`} value={String(index)}>{rule.id}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
           )}
-          <label className="grid gap-osbre-xxs text-osbre-body font-medium">
-            Sample value for {selectedRule.factType}.{selectedRule.field}
+          <div className="grid gap-osbre-xxs">
             {selectedRule.valueType === "boolean" ? (
-              <select className={fieldClass} onChange={(event) => setSample({ index: currentIndex, value: event.target.value })} value={sampleValue}>
-                <option value="true">Yes</option><option value="false">No</option>
-              </select>
+              <Select onValueChange={(value) => { if (value !== null) setSample({ index: currentIndex, value }); }} value={sampleValue}>
+                <SelectLabel>Sample value for {selectedRule.factType}.{selectedRule.field}</SelectLabel>
+                <SelectTrigger aria-label={`Sample value for ${selectedRule.factType}.${selectedRule.field}`}><SelectValue /><SelectIcon /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="true">Yes</SelectItem>
+                  <SelectItem value="false">No</SelectItem>
+                </SelectContent>
+              </Select>
             ) : (
-              <input
-                className={fieldClass}
-                onChange={(event) => setSample({ index: currentIndex, value: event.target.value })}
-                required
-                type={selectedRule.valueType === "number" ? "number" : "text"}
-                value={sampleValue}
-              />
+              <label className="grid gap-osbre-xxs text-osbre-body font-medium">
+                Sample value for {selectedRule.factType}.{selectedRule.field}
+                <input
+                  className={fieldClass}
+                  onChange={(event) => setSample({ index: currentIndex, value: event.target.value })}
+                  required
+                  type={selectedRule.valueType === "number" ? "number" : "text"}
+                  value={sampleValue}
+                />
+              </label>
             )}
-          </label>
+          </div>
           <input name="definition" type="hidden" value={JSON.stringify(definition)} />
           <input name="facts" type="hidden" value={JSON.stringify(facts)} />
           <Button disabled={pending || facts.length === 0} type="submit">

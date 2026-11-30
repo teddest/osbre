@@ -2,10 +2,11 @@ import { randomUUID } from "node:crypto";
 import {
   evaluate as evaluateReference,
   RuleValidationError,
+  DecisionTableValidationError,
+  toExecutableRuleSet,
   type EvaluationLimits,
   type EvaluationResult,
   type Fact,
-  type RuleSet,
   type JsonValue,
   type TraceMode,
 } from "../core/index.js";
@@ -46,7 +47,7 @@ export class EvaluationService {
     try {
       const result = evaluateReference({
         evaluationId,
-        ruleset: version.definition as RuleSet,
+        ruleset: toExecutableRuleSet(version.definition),
         facts: input.facts,
         traceMode: input.traceMode,
         limits: input.limits,
@@ -56,7 +57,7 @@ export class EvaluationService {
       return safeResult;
     } catch (error) {
       await this.evaluations.failEvaluation(input.tenantId, evaluationId, {
-        code: error instanceof RuleValidationError ? error.code : "EVALUATION_FAILED",
+        code: error instanceof RuleValidationError || error instanceof DecisionTableValidationError ? error.code : "EVALUATION_FAILED",
         message: "Evaluation failed; details are omitted to protect input data.",
       });
       throw error;
@@ -71,7 +72,7 @@ export class EvaluationService {
   }): EvaluationResult {
     const result = evaluateReference({
       evaluationId: `preview-${randomUUID()}`,
-      ruleset: input.definition as RuleSet,
+      ruleset: toExecutableRuleSet(input.definition),
       facts: input.facts,
       traceMode: input.traceMode,
       limits: input.limits,

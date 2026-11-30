@@ -6,8 +6,10 @@ import { Braces, CircleAlert, CircleCheck, LoaderCircle, Plus, Trash2 } from "lu
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Select, SelectContent, SelectIcon, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { activateVersion, publishDraft, saveDraft, startDraft, type DraftSaveState } from "./actions";
 import { DraftTester } from "./draft-tester";
+import { DecisionTableEditor } from "./decision-table-editor";
 
 interface RuleDraft {
   id: string;
@@ -177,7 +179,6 @@ function buildDefinition(base: RuleSetDefinition, rules: RuleDraft[]): RuleSetDe
 }
 
 const fieldClass = "min-h-11 w-full rounded-control border border-input bg-background px-osbre-sm text-osbre-body font-normal outline-none focus-visible:ring-2 focus-visible:ring-ring";
-const selectClass = `${fieldClass} pr-osbre-xl`;
 
 export function RuleEditor({
   rulesetId,
@@ -219,6 +220,10 @@ export function RuleEditor({
 
   function updateRule(index: number, change: Partial<RuleDraft>) {
     setRules((current) => current.map((rule, ruleIndex) => ruleIndex === index ? { ...rule, ...change } : rule));
+  }
+
+  if (parsed.kind === "decisionTable") {
+    return <DecisionTableEditor definition={definition} rulesetId={rulesetId} status={status} version={version} versionId={versionId} />;
   }
 
   return (
@@ -291,30 +296,45 @@ export function RuleEditor({
                       </label>
                     </div>
                     <div className="mt-osbre-sm grid gap-osbre-sm md:grid-cols-[1fr_1fr_1fr]">
-                      <label className="grid gap-osbre-xxs text-osbre-small font-medium">
-                        That field
-                        <select className={selectClass} onChange={(event) => updateRule(index, { operator: event.target.value })} value={rule.operator}>
-                          {Object.entries(operatorLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                        </select>
-                      </label>
-                      <label className="grid gap-osbre-xxs text-osbre-small font-medium">
-                        Value type
-                        <select className={selectClass} onChange={(event) => updateRule(index, { valueType: event.target.value as RuleDraft["valueType"] })} value={rule.valueType}>
-                          <option value="number">Number</option>
-                          <option value="text">Text</option>
-                          <option value="boolean">Yes / no</option>
-                        </select>
-                      </label>
-                      <label className="grid gap-osbre-xxs text-osbre-small font-medium">
-                        This value
+                      <div className="grid content-start gap-osbre-xxs">
+                        <Select onValueChange={(value) => { if (value !== null) updateRule(index, { operator: value }); }} value={rule.operator}>
+                          <SelectLabel>That field</SelectLabel>
+                          <SelectTrigger aria-label={`Comparison operator for rule ${index + 1}`}><SelectValue /><SelectIcon /></SelectTrigger>
+                          <SelectContent>
+                            {Object.entries(operatorLabels).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <div className="grid content-start gap-osbre-xxs">
+                        <Select onValueChange={(value) => {
+                          if (value === "number" || value === "text" || value === "boolean") updateRule(index, { valueType: value });
+                        }} value={rule.valueType}>
+                          <SelectLabel>Value type</SelectLabel>
+                          <SelectTrigger aria-label={`Value type for rule ${index + 1}`}><SelectValue /><SelectIcon /></SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="number">Number</SelectItem>
+                            <SelectItem value="text">Text</SelectItem>
+                            <SelectItem value="boolean">Yes / no</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <div className="grid gap-osbre-xxs text-osbre-small font-medium">
                         {rule.valueType === "boolean" ? (
-                          <select className={selectClass} onChange={(event) => updateRule(index, { value: event.target.value })} value={rule.value}>
-                            <option value="true">Yes</option><option value="false">No</option>
-                          </select>
+                          <Select onValueChange={(value) => { if (value !== null) updateRule(index, { value }); }} value={rule.value}>
+                            <SelectLabel>This value</SelectLabel>
+                            <SelectTrigger aria-label={`Value for rule ${index + 1}`}><SelectValue /><SelectIcon /></SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="true">Yes</SelectItem>
+                              <SelectItem value="false">No</SelectItem>
+                            </SelectContent>
+                          </Select>
                         ) : (
-                          <input className={fieldClass} onChange={(event) => updateRule(index, { value: event.target.value })} placeholder={rule.valueType === "number" ? "1000" : "approved"} type={rule.valueType === "number" ? "number" : "text"} value={rule.value} />
+                          <label className="grid gap-osbre-xxs">
+                            <span>This value</span>
+                            <input className={fieldClass} onChange={(event) => updateRule(index, { value: event.target.value })} placeholder={rule.valueType === "number" ? "1000" : "approved"} type={rule.valueType === "number" ? "number" : "text"} value={rule.value} />
+                          </label>
                         )}
-                      </label>
+                      </div>
                     </div>
                     <p className="mt-osbre-sm text-osbre-small text-muted-foreground">
                       Example: when <span className="font-medium text-foreground">{rule.factType || "fact"}.{rule.field || "field"} {operatorLabels[rule.operator]} {rule.value || "…"}</span>

@@ -34,6 +34,18 @@ const STARTER_DEFINITION = JSON.stringify({
   ],
 }, null, 2);
 
+const DECISION_TABLE_STARTER = JSON.stringify({
+  kind: "decisionTable",
+  hitPolicy: "first",
+  factType: "order",
+  binding: "order",
+  columns: [{ id: "subtotal", path: "subtotal", operator: "greaterThanOrEqual" }],
+  rows: [
+    { id: "free-shipping", cells: [75], commandType: "freeShipping", payload: { orderId: { $path: "order.id" } } },
+    { id: "standard-shipping", cells: [{ kind: "any" }], commandType: "chargeShipping", payload: { amount: 7.95 } },
+  ],
+}, null, 2);
+
 const initialState: RulesetFormState = { status: "idle", issues: [] };
 
 export function RulesetForm() {
@@ -107,11 +119,16 @@ export function RulesetForm() {
         </Card>
 
         <Card>
-          <CardHeader>
-            <CardTitle>Rule definition</CardTitle>
-            <CardDescription>
-              Start with the example or replace it with a v1 rule AST. The ruleset key, version, and operator version are set automatically.
-            </CardDescription>
+          <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-osbre-md">
+            <div className="space-y-osbre-xxs">
+              <CardTitle>Rule definition</CardTitle>
+              <CardDescription>
+                Start with a rule or decision-table template, or replace it with JSON. The ruleset key, version, and operator version are set automatically.
+              </CardDescription>
+            </div>
+            <Button onClick={() => setDefinition(DECISION_TABLE_STARTER)} type="button" variant="outline">
+              Use decision table starter
+            </Button>
           </CardHeader>
           <CardContent className="space-y-osbre-md">
             <label className="grid gap-osbre-xxs text-osbre-body font-medium">

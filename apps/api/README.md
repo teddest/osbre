@@ -53,9 +53,12 @@ migrations. Valid and invalid fact fixtures are documented under
 
 The reference evaluator is a pure TypeScript module under `src/core/`. It validates a
 versioned data-only rule AST and implements deterministic match-resolve-act execution,
-commands, derived facts, retractions, structured traces, and safety limits. `pnpm
-test:coverage` enforces 100% lines, statements, branches, and functions for the pure
-core evaluator. Type-only declarations are excluded from runtime coverage.
+commands, derived facts, retractions, structured traces, and safety limits. Native v1
+decision tables bind one fact type, compare input columns with row cells, and emit row
+commands. They support `first` and `collect` hit policies and compile into the same
+validated rule AST for preview and persisted evaluation. `pnpm test:coverage` enforces
+100% lines, statements, branches, and functions for the pure core evaluator. Type-only
+declarations are excluded from runtime coverage.
 
 Application orchestration lives under `src/application/`. `RulesetService` handles draft,
 validation, publication, activation, rollback, and audit events. `EvaluationService` selects

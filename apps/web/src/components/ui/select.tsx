@@ -18,7 +18,7 @@ function SelectTrigger({ className, children, ...props }: React.ComponentProps<t
   return (
     <SelectPrimitive.Trigger
       className={cn(
-        "flex min-h-11 w-full items-center justify-between gap-osbre-sm rounded-control border border-input bg-background px-osbre-sm text-left text-osbre-body text-foreground outline-none transition-colors hover:bg-secondary/50 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 data-[popup-open]:border-ring data-[popup-open]:ring-2 data-[popup-open]:ring-ring/50",
+        "flex min-h-11 min-w-0 w-full items-center justify-between gap-osbre-sm overflow-hidden rounded-control border border-input bg-background px-osbre-sm text-left text-osbre-body text-foreground outline-none transition-colors hover:bg-secondary/50 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 data-[popup-open]:border-ring data-[popup-open]:ring-2 data-[popup-open]:ring-ring/50",
         className,
       )}
       data-slot="select-trigger"
@@ -32,7 +32,7 @@ function SelectTrigger({ className, children, ...props }: React.ComponentProps<t
 function SelectValue({ className, ...props }: React.ComponentProps<typeof SelectPrimitive.Value>) {
   return (
     <SelectPrimitive.Value
-      className={cn("min-w-0 flex-1 truncate", className)}
+      className={cn("min-w-0 max-w-full flex-1 truncate", className)}
       data-slot="select-value"
       {...props}
     />

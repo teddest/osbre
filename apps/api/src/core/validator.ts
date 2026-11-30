@@ -294,6 +294,13 @@ export function validateRuleSet(value: unknown): ValidationIssue[] {
       message: "Only operator version v1 is supported",
     });
   }
+  if (value.hitPolicy !== undefined && value.hitPolicy !== "first" && value.hitPolicy !== "collect") {
+    issues.push({
+      path: "hitPolicy",
+      code: "invalid_value",
+      message: "Hit policy must be 'first' or 'collect'",
+    });
+  }
   if (!Array.isArray(value.rules)) {
     addTypeIssue(issues, "rules", "an array");
   } else {

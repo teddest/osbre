@@ -111,6 +111,42 @@ Variables:
 }
 ```
 
+### Decision-table definitions
+
+`validateRuleset`, draft lifecycle mutations, previews, and evaluations also accept a native decision-table definition. A table binds one fact type, compares JSON paths against each row’s cells, and emits a command for each matching row. Use `{ "kind": "any" }` for a wildcard cell; `null` remains a literal JSON value.
+
+```json
+{
+  "kind": "decisionTable",
+  "id": "shipping-table",
+  "version": 1,
+  "operatorVersion": "v1",
+  "hitPolicy": "first",
+  "factType": "order",
+  "binding": "order",
+  "columns": [
+    { "id": "subtotal", "path": "subtotal", "operator": "greaterThanOrEqual" },
+    { "id": "region", "path": "region", "operator": "equals" }
+  ],
+  "rows": [
+    {
+      "id": "north-free-shipping",
+      "cells": [75, "north"],
+      "commandType": "freeShipping",
+      "payload": { "orderId": { "$path": "order.id" } }
+    },
+    {
+      "id": "standard-shipping",
+      "cells": [{ "kind": "any" }, { "kind": "any" }],
+      "commandType": "chargeShipping",
+      "payload": { "amount": 7.95 }
+    }
+  ]
+}
+```
+
+`hitPolicy: "first"` selects the first matching row in table order. `hitPolicy: "collect"` emits commands for all matching rows. Column operators use the same v1 comparison operators as rule conditions, and command payloads support the usual `$path` templates. Table definitions are persisted as decision tables and compiled to the reference evaluator’s rule AST when previewed or evaluated.
+
 ## Create a draft ruleset
 
 Creating a ruleset creates its first draft version. Drafts are not eligible for evaluation.

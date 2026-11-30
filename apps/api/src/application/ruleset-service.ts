@@ -1,4 +1,4 @@
-import { assertValidRuleSet, RuleValidationError, validateRuleSet, type RuleSet } from "../core/index.js";
+import { assertValidRuleDefinition, RuleValidationError, validateRuleDefinition, toExecutableRuleSet, type RuleSet } from "../core/index.js";
 import { ApplicationError } from "./errors.js";
 import { decodeCursor, encodeCursor, normalizePageSize } from "./pagination.js";
 import type { AuditActor, DraftRulesetInput, RulesetStore, StoredRulesetVersion } from "./ports.js";
@@ -7,7 +7,7 @@ export class RulesetService {
   constructor(private readonly store: RulesetStore) {}
 
   validate(definition: unknown) {
-    return validateRuleSet(definition);
+    return validateRuleDefinition(definition);
   }
 
   async createDraft(tenantId: string, input: DraftRulesetInput, actor?: AuditActor): Promise<StoredRulesetVersion> {
@@ -94,7 +94,7 @@ export class RulesetService {
 
   async publishVersion(tenantId: string, versionId: string, actor?: AuditActor): Promise<StoredRulesetVersion> {
     const version = await this.requireVersion(tenantId, versionId);
-    assertValidRuleSet(version.definition);
+    assertValidRuleDefinition(version.definition);
 
     if (version.status !== "draft") {
       throw new ApplicationError(
@@ -144,5 +144,5 @@ export class RulesetService {
 }
 
 export function asRuleSet(version: StoredRulesetVersion): RuleSet {
-  return version.definition as RuleSet;
+  return toExecutableRuleSet(version.definition);
 }

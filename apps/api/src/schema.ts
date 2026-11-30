@@ -3,7 +3,7 @@ import type { MercuriusContext } from "mercurius";
 import { EvaluationService } from "./application/evaluation-service.js";
 import { ApplicationError } from "./application/errors.js";
 import { RulesetService } from "./application/ruleset-service.js";
-import { RuleValidationError } from "./core/index.js";
+import { DecisionTableValidationError, RuleValidationError } from "./core/index.js";
 import type { EvaluationLimits, Fact, JsonValue, TraceMode } from "./core/index.js";
 import type { Principal } from "./auth/oidc.js";
 import type { AuditActor } from "./application/ports.js";
@@ -158,7 +158,7 @@ type Mutation {
 `;
 
 function toGraphQLError(error: unknown): GraphQLError {
-  if (error instanceof RuleValidationError) {
+  if (error instanceof RuleValidationError || error instanceof DecisionTableValidationError) {
     return new GraphQLError(error.message, { extensions: { code: error.code, issues: error.issues } });
   }
   if (error instanceof ApplicationError) {

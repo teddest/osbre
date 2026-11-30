@@ -1,10 +1,22 @@
 export { evaluate } from "./evaluator.js";
+export {
+  assertValidRuleDefinition,
+  compileDecisionTable,
+  DecisionTableValidationError,
+  isDecisionTableDefinition,
+  toExecutableRuleSet,
+  validateDecisionTable,
+  validateRuleDefinition,
+} from "./decision-table.js";
 export { RuleValidationError, assertValidRuleSet, validateRuleSet } from "./validator.js";
 export type {
   Action,
   Command,
   ComparisonOperator,
   Condition,
+  DecisionTable,
+  DecisionTableCell,
+  HitPolicy,
   EvaluationLimits,
   EvaluationMetrics,
   EvaluationRequest,
