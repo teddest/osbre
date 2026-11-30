@@ -14,6 +14,7 @@ import type { AuditActor, EvaluationStore, RulesetStore, StoredRulesetVersion } 
 import { parseEvaluationRedactedKeys, redactEvaluationData } from "./evaluation-privacy.js";
 
 export interface EvaluateInput {
+  tenantId: string;
   evaluationId?: string;
   rulesetId: string;
   versionId?: string;
@@ -35,6 +36,7 @@ export class EvaluationService {
     const evaluationId = input.evaluationId ?? randomUUID();
     await this.evaluations.createEvaluation({
       id: evaluationId,
+      tenantId: input.tenantId,
       rulesetVersionId: version.id,
       strategy: "reference",
       inputSnapshot: redactEvaluationData(input.facts as unknown as JsonValue, this.redactedKeys),
@@ -50,10 +52,10 @@ export class EvaluationService {
         limits: input.limits,
       });
       const safeResult = redactEvaluationData(result as unknown as JsonValue, this.redactedKeys) as unknown as EvaluationResult;
-      await this.evaluations.completeEvaluation(evaluationId, safeResult);
+      await this.evaluations.completeEvaluation(input.tenantId, evaluationId, safeResult);
       return safeResult;
     } catch (error) {
-      await this.evaluations.failEvaluation(evaluationId, {
+      await this.evaluations.failEvaluation(input.tenantId, evaluationId, {
         code: error instanceof RuleValidationError ? error.code : "EVALUATION_FAILED",
         message: "Evaluation failed; details are omitted to protect input data.",
       });
@@ -77,8 +79,8 @@ export class EvaluationService {
     return redactEvaluationData(result as unknown as JsonValue, this.redactedKeys) as unknown as EvaluationResult;
   }
 
-  async findEvaluation(evaluationId: string) {
-    const evaluation = await this.evaluations.findEvaluation(evaluationId);
+  async findEvaluation(tenantId: string, evaluationId: string) {
+    const evaluation = await this.evaluations.findEvaluation(tenantId, evaluationId);
     if (evaluation === null) {
       throw new ApplicationError("EVALUATION_NOT_FOUND", `Evaluation '${evaluationId}' was not found`);
     }
@@ -91,8 +93,8 @@ export class EvaluationService {
 
   private async selectVersion(input: EvaluateInput): Promise<StoredRulesetVersion> {
     const version = input.versionId === undefined
-      ? await this.rulesets.findActiveVersion(input.rulesetId)
-      : await this.rulesets.findVersion(input.versionId);
+      ? await this.rulesets.findActiveVersion(input.tenantId, input.rulesetId)
+      : await this.rulesets.findVersion(input.tenantId, input.versionId);
 
     if (version === null) {
       throw new ApplicationError(

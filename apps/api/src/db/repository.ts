@@ -17,6 +17,7 @@ import { auditEvents, evaluations, rulesetVersions, rulesets } from "./schema.js
 function mapRuleset(value: typeof rulesets.$inferSelect): StoredRuleset {
   return {
     id: value.id,
+    tenantId: value.tenantId,
     key: value.key,
     name: value.name,
     description: value.description,
@@ -28,6 +29,7 @@ function mapRuleset(value: typeof rulesets.$inferSelect): StoredRuleset {
 function mapVersion(value: typeof rulesetVersions.$inferSelect): StoredRulesetVersion {
   return {
     id: value.id,
+    tenantId: value.tenantId,
     rulesetId: value.rulesetId,
     version: value.version,
     status: value.status,
@@ -38,6 +40,7 @@ function mapVersion(value: typeof rulesetVersions.$inferSelect): StoredRulesetVe
 function mapEvaluation(value: typeof evaluations.$inferSelect): StoredEvaluation {
   return {
     id: value.id,
+    tenantId: value.tenantId,
     rulesetVersionId: value.rulesetVersionId,
     status: value.status,
     result: value.result as EvaluationResult | null,
@@ -46,6 +49,7 @@ function mapEvaluation(value: typeof evaluations.$inferSelect): StoredEvaluation
 
 function auditValues(input: AuditEventInput) {
   return {
+    tenantId: input.tenantId,
     rulesetId: input.rulesetId,
     eventType: input.eventType,
     subjectType: input.subjectType,
@@ -60,20 +64,23 @@ function auditValues(input: AuditEventInput) {
 export class DrizzleRulePersistence implements RulePersistence, RulesetStore, EvaluationStore {
   constructor(private readonly database: Database) {}
 
-  async createDraft(input: DraftRulesetInput, actor?: AuditActor): Promise<StoredRulesetVersion> {
+  async createDraft(tenantId: string, input: DraftRulesetInput, actor?: AuditActor): Promise<StoredRulesetVersion> {
     return this.database.transaction(async (tx) => {
       const [ruleset] = await tx.insert(rulesets).values({
+        tenantId,
         key: input.key,
         name: input.name,
         description: input.description,
       }).returning();
       const [version] = await tx.insert(rulesetVersions).values({
+        tenantId,
         rulesetId: ruleset.id,
         version: 1,
         definition: input.definition,
         status: "draft",
       }).returning();
       await tx.insert(auditEvents).values(auditValues({
+        tenantId,
         rulesetId: ruleset.id,
         eventType: "rulesetDraftCreated",
         subjectType: "rulesetVersion",
@@ -85,51 +92,56 @@ export class DrizzleRulePersistence implements RulePersistence, RulesetStore, Ev
     });
   }
 
-  async findRuleset(rulesetId: string): Promise<StoredRuleset | null> {
-    const [value] = await this.database.select().from(rulesets).where(eq(rulesets.id, rulesetId)).limit(1);
+  async findRuleset(tenantId: string, rulesetId: string): Promise<StoredRuleset | null> {
+    const [value] = await this.database.select().from(rulesets)
+      .where(and(eq(rulesets.tenantId, tenantId), eq(rulesets.id, rulesetId))).limit(1);
     return value === undefined ? null : mapRuleset(value);
   }
 
-  async findVersion(versionId: string): Promise<StoredRulesetVersion | null> {
-    const [value] = await this.database.select().from(rulesetVersions).where(eq(rulesetVersions.id, versionId)).limit(1);
+  async findVersion(tenantId: string, versionId: string): Promise<StoredRulesetVersion | null> {
+    const [value] = await this.database.select().from(rulesetVersions)
+      .where(and(eq(rulesetVersions.tenantId, tenantId), eq(rulesetVersions.id, versionId))).limit(1);
     return value === undefined ? null : mapVersion(value);
   }
 
-  async findLatestVersion(rulesetId: string): Promise<StoredRulesetVersion | null> {
+  async findLatestVersion(tenantId: string, rulesetId: string): Promise<StoredRulesetVersion | null> {
     const [value] = await this.database.select().from(rulesetVersions)
-      .where(eq(rulesetVersions.rulesetId, rulesetId))
+      .where(and(eq(rulesetVersions.tenantId, tenantId), eq(rulesetVersions.rulesetId, rulesetId)))
       .orderBy(desc(rulesetVersions.version))
       .limit(1);
     return value === undefined ? null : mapVersion(value);
   }
 
-  async findActiveVersion(rulesetId: string): Promise<StoredRulesetVersion | null> {
-    const ruleset = await this.findRuleset(rulesetId);
-    if (ruleset?.activeVersionId === null || ruleset === null) {
-      return null;
-    }
-    return this.findVersion(ruleset.activeVersionId);
+  async findActiveVersion(tenantId: string, rulesetId: string): Promise<StoredRulesetVersion | null> {
+    const [value] = await this.database.select({ version: rulesetVersions }).from(rulesets)
+      .innerJoin(rulesetVersions, and(
+        eq(rulesetVersions.tenantId, tenantId),
+        eq(rulesetVersions.id, rulesets.activeVersionId),
+      ))
+      .where(and(eq(rulesets.tenantId, tenantId), eq(rulesets.id, rulesetId)))
+      .limit(1);
+    return value === undefined ? null : mapVersion(value.version);
   }
 
-  async listRulesets(input: { first: number; after?: { createdAt: Date; id: string }; search?: string }): Promise<{
+  async listRulesets(tenantId: string, input: { first: number; after?: { createdAt: Date; id: string }; search?: string }): Promise<{
     nodes: StoredRuleset[];
     hasNextPage: boolean;
     endCursor: { createdAt: Date; id: string } | null;
   }> {
-    const filters = [];
+    const filters = [eq(rulesets.tenantId, tenantId)];
     if (input.search !== undefined && input.search.length > 0) {
       const pattern = `%${input.search}%`;
-      filters.push(or(ilike(rulesets.key, pattern), ilike(rulesets.name, pattern)));
+      filters.push(or(ilike(rulesets.key, pattern), ilike(rulesets.name, pattern))!);
     }
     if (input.after !== undefined) {
       filters.push(or(
         lt(rulesets.createdAt, input.after.createdAt),
         and(eq(rulesets.createdAt, input.after.createdAt), lt(rulesets.id, input.after.id)),
-      ));
+      )!);
     }
 
     const rows = await this.database.select().from(rulesets)
-      .where(filters.length === 0 ? undefined : and(...filters))
+      .where(and(...filters))
       .orderBy(desc(rulesets.createdAt), desc(rulesets.id))
       .limit(input.first + 1);
     const page = rows.slice(0, input.first);
@@ -141,21 +153,23 @@ export class DrizzleRulePersistence implements RulePersistence, RulesetStore, Ev
     };
   }
 
-  async createDraftVersion(rulesetId: string, definition: unknown, actor?: AuditActor): Promise<StoredRulesetVersion> {
+  async createDraftVersion(tenantId: string, rulesetId: string, definition: unknown, actor?: AuditActor): Promise<StoredRulesetVersion> {
     return this.database.transaction(async (tx) => {
       const [latest] = await tx.select({ version: rulesetVersions.version })
         .from(rulesetVersions)
-        .where(eq(rulesetVersions.rulesetId, rulesetId))
+        .where(and(eq(rulesetVersions.tenantId, tenantId), eq(rulesetVersions.rulesetId, rulesetId)))
         .orderBy(desc(rulesetVersions.version))
         .limit(1);
       const versionNumber = (latest?.version ?? 0) + 1;
       const [version] = await tx.insert(rulesetVersions).values({
+        tenantId,
         rulesetId,
         version: versionNumber,
         definition,
         status: "draft",
       }).returning();
       await tx.insert(auditEvents).values(auditValues({
+        tenantId,
         rulesetId,
         eventType: "rulesetDraftCreated",
         subjectType: "rulesetVersion",
@@ -168,6 +182,7 @@ export class DrizzleRulePersistence implements RulePersistence, RulesetStore, Ev
   }
 
   async updateDraftVersion(
+    tenantId: string,
     versionId: string,
     definition: unknown,
     audit: AuditEventInput,
@@ -175,7 +190,7 @@ export class DrizzleRulePersistence implements RulePersistence, RulesetStore, Ev
     return this.database.transaction(async (tx) => {
       const [version] = await tx.update(rulesetVersions)
         .set({ definition })
-        .where(and(eq(rulesetVersions.id, versionId), eq(rulesetVersions.status, "draft")))
+        .where(and(eq(rulesetVersions.tenantId, tenantId), eq(rulesetVersions.id, versionId), eq(rulesetVersions.status, "draft")))
         .returning();
       if (version === undefined) return null;
       await tx.insert(auditEvents).values(auditValues(audit));
@@ -183,33 +198,39 @@ export class DrizzleRulePersistence implements RulePersistence, RulesetStore, Ev
     });
   }
 
-  async publishVersion(versionId: string, audit: AuditEventInput): Promise<StoredRulesetVersion> {
+  async publishVersion(tenantId: string, versionId: string, audit: AuditEventInput): Promise<StoredRulesetVersion> {
     return this.database.transaction(async (tx) => {
       const [version] = await tx.update(rulesetVersions)
         .set({ status: "published", publishedAt: new Date() })
-        .where(eq(rulesetVersions.id, versionId))
+        .where(and(eq(rulesetVersions.tenantId, tenantId), eq(rulesetVersions.id, versionId)))
         .returning();
+      if (version === undefined) throw new Error("Ruleset version not found");
       await tx.insert(auditEvents).values(auditValues(audit));
       return mapVersion(version);
     });
   }
 
-  async activateVersion(versionId: string, audit: AuditEventInput): Promise<StoredRulesetVersion> {
+  async activateVersion(tenantId: string, versionId: string, audit: AuditEventInput): Promise<StoredRulesetVersion> {
     return this.database.transaction(async (tx) => {
-      const [selected] = await tx.select().from(rulesetVersions).where(eq(rulesetVersions.id, versionId)).limit(1);
+      const [selected] = await tx.select().from(rulesetVersions)
+        .where(and(eq(rulesetVersions.tenantId, tenantId), eq(rulesetVersions.id, versionId))).limit(1);
       if (selected === undefined) {
         throw new Error(`Ruleset version '${versionId}' was not found`);
       }
       await tx.update(rulesetVersions)
         .set({ status: "retired" })
-        .where(and(eq(rulesetVersions.rulesetId, selected.rulesetId), eq(rulesetVersions.status, "active")));
+        .where(and(
+          eq(rulesetVersions.tenantId, tenantId),
+          eq(rulesetVersions.rulesetId, selected.rulesetId),
+          eq(rulesetVersions.status, "active"),
+        ));
       const [active] = await tx.update(rulesetVersions)
         .set({ status: "active", activatedAt: new Date() })
-        .where(eq(rulesetVersions.id, versionId))
+        .where(and(eq(rulesetVersions.tenantId, tenantId), eq(rulesetVersions.id, versionId)))
         .returning();
       await tx.update(rulesets)
         .set({ activeVersionId: versionId, updatedAt: new Date() })
-        .where(eq(rulesets.id, selected.rulesetId));
+        .where(and(eq(rulesets.tenantId, tenantId), eq(rulesets.id, selected.rulesetId)));
       await tx.insert(auditEvents).values(auditValues(audit));
       return mapVersion(active);
     });
@@ -221,6 +242,7 @@ export class DrizzleRulePersistence implements RulePersistence, RulesetStore, Ev
 
   async createEvaluation(input: {
     id: string;
+    tenantId: string;
     rulesetVersionId: string;
     strategy: "reference";
     inputSnapshot: unknown;
@@ -228,6 +250,7 @@ export class DrizzleRulePersistence implements RulePersistence, RulesetStore, Ev
   }): Promise<StoredEvaluation> {
     const [evaluation] = await this.database.insert(evaluations).values({
       id: input.id,
+      tenantId: input.tenantId,
       rulesetVersionId: input.rulesetVersionId,
       strategy: input.strategy,
       inputSnapshot: input.inputSnapshot,
@@ -239,24 +262,27 @@ export class DrizzleRulePersistence implements RulePersistence, RulesetStore, Ev
     return mapEvaluation(evaluation);
   }
 
-  async completeEvaluation(id: string, result: EvaluationResult): Promise<StoredEvaluation> {
+  async completeEvaluation(tenantId: string, id: string, result: EvaluationResult): Promise<StoredEvaluation> {
     const [evaluation] = await this.database.update(evaluations)
       .set({ status: result.status, result, completedAt: new Date() })
-      .where(eq(evaluations.id, id))
+      .where(and(eq(evaluations.tenantId, tenantId), eq(evaluations.id, id)))
       .returning();
+    if (evaluation === undefined) throw new Error("Evaluation not found");
     return mapEvaluation(evaluation);
   }
 
-  async failEvaluation(id: string, error: { code: string; message: string }): Promise<StoredEvaluation> {
+  async failEvaluation(tenantId: string, id: string, error: { code: string; message: string }): Promise<StoredEvaluation> {
     const [evaluation] = await this.database.update(evaluations)
       .set({ status: "failed", errorCode: error.code, errorMessage: error.message, completedAt: new Date() })
-      .where(eq(evaluations.id, id))
+      .where(and(eq(evaluations.tenantId, tenantId), eq(evaluations.id, id)))
       .returning();
+    if (evaluation === undefined) throw new Error("Evaluation not found");
     return mapEvaluation(evaluation);
   }
 
-  async findEvaluation(id: string): Promise<StoredEvaluation | null> {
-    const [evaluation] = await this.database.select().from(evaluations).where(eq(evaluations.id, id)).limit(1);
+  async findEvaluation(tenantId: string, id: string): Promise<StoredEvaluation | null> {
+    const [evaluation] = await this.database.select().from(evaluations)
+      .where(and(eq(evaluations.tenantId, tenantId), eq(evaluations.id, id))).limit(1);
     return evaluation === undefined ? null : mapEvaluation(evaluation);
   }
 }

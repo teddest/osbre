@@ -1,0 +1,3 @@
+CREATE UNIQUE INDEX "rulesets_tenant_id_unique" ON "rulesets" USING btree ("tenant_id","id");--> statement-breakpoint
+ALTER TABLE "evaluations" ADD CONSTRAINT "evaluations_tenant_version_fk" FOREIGN KEY ("tenant_id","ruleset_version_id") REFERENCES "public"."ruleset_versions"("tenant_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "ruleset_versions" ADD CONSTRAINT "ruleset_versions_tenant_ruleset_fk" FOREIGN KEY ("tenant_id","ruleset_id") REFERENCES "public"."rulesets"("tenant_id","id") ON DELETE cascade ON UPDATE no action;

@@ -5,6 +5,7 @@ export type EvaluationStatus = "running" | "completed" | "failed" | "limited";
 
 export interface StoredRuleset {
   id: string;
+  tenantId: string;
   key: string;
   name: string;
   description: string | null;
@@ -14,6 +15,7 @@ export interface StoredRuleset {
 
 export interface StoredRulesetVersion {
   id: string;
+  tenantId: string;
   rulesetId: string;
   version: number;
   status: RulesetVersionStatus;
@@ -34,6 +36,7 @@ export interface AuditActor {
 }
 
 export interface AuditEventInput {
+  tenantId: string;
   rulesetId: string;
   eventType: string;
   subjectType: string;
@@ -54,21 +57,22 @@ export interface StoredRulesetPage {
 }
 
 export interface RulesetStore {
-  createDraft(input: DraftRulesetInput, actor?: AuditActor): Promise<StoredRulesetVersion>;
-  findRuleset(rulesetId: string): Promise<StoredRuleset | null>;
-  findVersion(versionId: string): Promise<StoredRulesetVersion | null>;
-  findLatestVersion(rulesetId: string): Promise<StoredRulesetVersion | null>;
-  findActiveVersion(rulesetId: string): Promise<StoredRulesetVersion | null>;
-  listRulesets(input: { first: number; after?: RulesetCursor; search?: string }): Promise<StoredRulesetPage>;
-  createDraftVersion(rulesetId: string, definition: unknown, actor?: AuditActor): Promise<StoredRulesetVersion>;
-  updateDraftVersion(versionId: string, definition: unknown, audit: AuditEventInput): Promise<StoredRulesetVersion | null>;
-  publishVersion(versionId: string, audit: AuditEventInput): Promise<StoredRulesetVersion>;
-  activateVersion(versionId: string, audit: AuditEventInput): Promise<StoredRulesetVersion>;
+  createDraft(tenantId: string, input: DraftRulesetInput, actor?: AuditActor): Promise<StoredRulesetVersion>;
+  findRuleset(tenantId: string, rulesetId: string): Promise<StoredRuleset | null>;
+  findVersion(tenantId: string, versionId: string): Promise<StoredRulesetVersion | null>;
+  findLatestVersion(tenantId: string, rulesetId: string): Promise<StoredRulesetVersion | null>;
+  findActiveVersion(tenantId: string, rulesetId: string): Promise<StoredRulesetVersion | null>;
+  listRulesets(tenantId: string, input: { first: number; after?: RulesetCursor; search?: string }): Promise<StoredRulesetPage>;
+  createDraftVersion(tenantId: string, rulesetId: string, definition: unknown, actor?: AuditActor): Promise<StoredRulesetVersion>;
+  updateDraftVersion(tenantId: string, versionId: string, definition: unknown, audit: AuditEventInput): Promise<StoredRulesetVersion | null>;
+  publishVersion(tenantId: string, versionId: string, audit: AuditEventInput): Promise<StoredRulesetVersion>;
+  activateVersion(tenantId: string, versionId: string, audit: AuditEventInput): Promise<StoredRulesetVersion>;
   recordAuditEvent(input: AuditEventInput): Promise<void>;
 }
 
 export interface StoredEvaluation {
   id: string;
+  tenantId: string;
   rulesetVersionId: string;
   status: EvaluationStatus;
   result: EvaluationResult | null;
@@ -77,14 +81,15 @@ export interface StoredEvaluation {
 export interface EvaluationStore {
   createEvaluation(input: {
     id: string;
+    tenantId: string;
     rulesetVersionId: string;
     strategy: "reference";
     inputSnapshot: JsonValue;
     actor?: AuditActor;
   }): Promise<StoredEvaluation>;
-  completeEvaluation(id: string, result: EvaluationResult): Promise<StoredEvaluation>;
-  failEvaluation(id: string, error: { code: string; message: string }): Promise<StoredEvaluation>;
-  findEvaluation(id: string): Promise<StoredEvaluation | null>;
+  completeEvaluation(tenantId: string, id: string, result: EvaluationResult): Promise<StoredEvaluation>;
+  failEvaluation(tenantId: string, id: string, error: { code: string; message: string }): Promise<StoredEvaluation>;
+  findEvaluation(tenantId: string, id: string): Promise<StoredEvaluation | null>;
 }
 
 export interface RulePersistence extends RulesetStore, EvaluationStore {}

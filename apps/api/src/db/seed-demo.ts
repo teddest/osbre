@@ -1,6 +1,6 @@
 import "../config/env.js";
 import { createHash, randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { assertValidRuleSet } from "../core/index.js";
 import { createDatabase } from "./client.js";
 import { demoRulesets } from "./demo-rules.js";
@@ -10,6 +10,7 @@ const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error("DATABASE_URL is required");
 
 const database = createDatabase(databaseUrl);
+const tenantId = "local";
 
 try {
   for (const demo of demoRulesets) {
@@ -17,11 +18,12 @@ try {
     const seeded = await database.db.transaction(async (tx) => {
       const [existing] = await tx.select({ id: rulesets.id })
         .from(rulesets)
-        .where(eq(rulesets.key, demo.key))
+        .where(and(eq(rulesets.tenantId, tenantId), eq(rulesets.key, demo.key)))
         .limit(1);
       if (existing) return false;
 
       const [ruleset] = await tx.insert(rulesets).values({
+        tenantId,
         key: demo.key,
         name: demo.name,
         description: demo.description,
@@ -32,6 +34,7 @@ try {
       const versionId = randomUUID();
       await tx.insert(rulesetVersions).values({
         id: versionId,
+        tenantId,
         rulesetId: ruleset.id,
         version: 1,
         status: "active",
@@ -46,6 +49,7 @@ try {
         .where(eq(rulesets.id, ruleset.id));
       await tx.insert(auditEvents).values([
         {
+          tenantId,
           rulesetId: ruleset.id,
           eventType: "rulesetVersionPublished",
           subjectType: "rulesetVersion",
@@ -54,6 +58,7 @@ try {
           createdAt: now,
         },
         {
+          tenantId,
           rulesetId: ruleset.id,
           eventType: "rulesetVersionActivated",
           subjectType: "rulesetVersion",
