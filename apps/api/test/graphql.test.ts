@@ -66,6 +66,7 @@ function services(overrides: Partial<ApiServices> = {}): ApiServices {
     } as unknown as ApiServices["rulesets"],
     evaluations: {
       evaluate: async () => result,
+      preview: async () => result,
       findEvaluation: async () => ({ id: "evaluation-1", rulesetVersionId: version.id, status: "completed", result }),
     } as unknown as ApiServices["evaluations"],
     ...overrides,
@@ -104,6 +105,29 @@ test("GraphQL exposes ruleset lifecycle and evaluation operations through servic
         evaluate: { evaluationId: "evaluation-1", status: "completed", terminationReason: "quiescence", strategy: "reference" },
       },
     });
+  } finally {
+    await app.close();
+  }
+});
+
+test("GraphQL previews an unsaved ruleset definition", async () => {
+  const app = await buildApp({ logger: false, services: services(), ...authOptions() });
+
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/graphql",
+      headers: { authorization: "Bearer valid-test-token" },
+      payload: {
+        query: `mutation($definition: JSON!, $facts: JSON!) {
+          previewRuleset(definition: $definition, facts: $facts) { status commands }
+        }`,
+        variables: { definition: version.definition, facts: [] },
+      },
+    });
+
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(response.json().data.previewRuleset, { status: "completed", commands: [] });
   } finally {
     await app.close();
   }
