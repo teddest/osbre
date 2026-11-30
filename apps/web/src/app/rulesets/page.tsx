@@ -96,7 +96,7 @@ export default async function RulesetsPage({
               defaultValue={search}
             />
           </label>
-          <Button size="sm" variant="outline" type="submit"><Search aria-hidden="true" /> Search</Button>
+          <Button type="submit"><Search aria-hidden="true" /> Search</Button>
           {search && <Link className={buttonVariants({ size: "sm", variant: "ghost" })} href="/rulesets">Clear</Link>}
         </form>
 

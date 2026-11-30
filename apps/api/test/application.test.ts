@@ -58,6 +58,15 @@ class MemoryPersistence implements RulePersistence {
     return version;
   }
 
+  async updateDraftVersion(versionId: string, definition: unknown, audit: { eventType: string; subjectId: string }) {
+    const current = this.mustVersion(versionId);
+    if (current.status !== "draft") return null;
+    const updated = { ...current, definition };
+    this.versions.set(versionId, updated);
+    this.audits.push({ eventType: audit.eventType, subjectId: audit.subjectId });
+    return updated;
+  }
+
   async publishVersion(versionId: string, audit: { eventType: string; subjectId: string }) {
     const current = this.mustVersion(versionId);
     const version = { ...current, status: "published" as const };
@@ -159,6 +168,23 @@ test("creates a new version and rolls back without mutating history", async () =
   assert.equal(rollback.id, first.id);
   assert.equal((await persistence.findVersion(second.id))?.status, "retired");
   assert.equal((await persistence.findVersion(first.id))?.status, "active");
+});
+
+test("saves changes to drafts and locks them after publishing", async () => {
+  const persistence = new MemoryPersistence();
+  const rulesets = new RulesetService(persistence);
+  const draft = await rulesets.createDraft({ key: "pricing", name: "Pricing", definition });
+  const changed = { ...definition, rules: [{ ...definition.rules[0], priority: 25 }] };
+
+  const saved = await rulesets.updateDraftVersion(draft.id, changed);
+  assert.equal((saved.definition as typeof definition).rules[0]?.priority, 25);
+  assert.equal(persistence.audits.at(-1)?.eventType, "rulesetDraftUpdated");
+
+  await rulesets.publishVersion(draft.id);
+  await assert.rejects(
+    () => rulesets.updateDraftVersion(draft.id, changed),
+    (error: unknown) => error instanceof ApplicationError && error.code === "RULESET_VERSION_NOT_EDITABLE",
+  );
 });
 
 test("lists rulesets with stable cursor pagination, search, and limits", async () => {

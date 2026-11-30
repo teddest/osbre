@@ -134,6 +134,22 @@ export class DrizzleRulePersistence implements RulePersistence, RulesetStore, Ev
     return mapVersion(version);
   }
 
+  async updateDraftVersion(
+    versionId: string,
+    definition: unknown,
+    audit: AuditEventInput,
+  ): Promise<StoredRulesetVersion | null> {
+    return this.database.transaction(async (tx) => {
+      const [version] = await tx.update(rulesetVersions)
+        .set({ definition })
+        .where(and(eq(rulesetVersions.id, versionId), eq(rulesetVersions.status, "draft")))
+        .returning();
+      if (version === undefined) return null;
+      await tx.insert(auditEvents).values(audit);
+      return mapVersion(version);
+    });
+  }
+
   async publishVersion(versionId: string, audit: AuditEventInput): Promise<StoredRulesetVersion> {
     return this.database.transaction(async (tx) => {
       const [version] = await tx.update(rulesetVersions)
