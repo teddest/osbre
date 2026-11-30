@@ -2,16 +2,21 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
-import { RulesetService } from "../src/application/index.js";
+import { EvaluationService, RulesetService } from "../src/application/index.js";
 import { createDatabase } from "../src/db/client.js";
 import { DrizzleRulePersistence } from "../src/db/repository.js";
-import { auditEvents, rulesets } from "../src/db/schema.js";
+import { auditEvents, evaluations, rulesets } from "../src/db/schema.js";
 
 const definition = {
   id: "integration-pricing",
   version: 1,
   operatorVersion: "v1" as const,
-  rules: [],
+  rules: [{
+    id: "welcome-customer",
+    priority: 1,
+    when: [{ type: "customer", binding: "customer" }],
+    actions: [{ kind: "emitCommand" as const, type: "welcome", payload: { customerId: { $path: "customer.id" } } }],
+  }],
 };
 
 const databaseAvailable = Boolean(process.env.DATABASE_URL);
@@ -22,6 +27,7 @@ test("Drizzle persistence commits lifecycle changes and audit events atomically"
   const service = new RulesetService(persistence);
   const key = `integration-${randomUUID()}`;
   let rulesetId: string | undefined;
+  let evaluationId: string | undefined;
 
   try {
     const draft = await service.createDraft({ key, name: "Integration ruleset", definition });
@@ -53,9 +59,37 @@ test("Drizzle persistence commits lifecycle changes and audit events atomically"
     assert.equal((await persistence.findRuleset(rulesetId))?.activeVersionId, published.id);
     assert.equal((await service.findLatestVersion(rulesetId))?.id, published.id);
 
+    evaluationId = randomUUID();
+    const facts = [{ id: "customer-1", type: "customer", data: { id: "customer-1" } }];
+    const evaluationService = new EvaluationService(persistence, persistence);
+    const result = await evaluationService.evaluate({
+      evaluationId,
+      rulesetId,
+      versionId: active.id,
+      facts,
+      traceMode: "full",
+    });
+    assert.equal(result.status, "completed");
+    assert.equal(result.commands[0]?.type, "welcome");
+    assert.ok(result.trace.length > 0);
+
+    const storedEvaluation = await evaluationService.findEvaluation(evaluationId);
+    assert.equal(storedEvaluation.status, "completed");
+    assert.deepEqual(storedEvaluation.result?.commands, result.commands);
+    assert.deepEqual(storedEvaluation.result?.trace, result.trace);
+    const [evaluationRow] = await database.db.select().from(evaluations).where(eq(evaluations.id, evaluationId));
+    assert.ok(evaluationRow);
+    assert.deepEqual(evaluationRow.inputSnapshot, facts);
+    assert.equal(evaluationRow.status, "completed");
+    assert.deepEqual(evaluationRow.result?.commands, result.commands);
+    assert.deepEqual(evaluationRow.result?.trace, result.trace);
+
     const auditRows = await database.db.select().from(auditEvents).where(eq(auditEvents.rulesetId, rulesetId));
     assert.deepEqual(auditRows.map((row) => row.eventType), ["rulesetVersionPublished", "rulesetVersionActivated"]);
   } finally {
+    if (evaluationId !== undefined) {
+      await database.db.delete(evaluations).where(eq(evaluations.id, evaluationId));
+    }
     if (rulesetId !== undefined) {
       await database.db.delete(rulesets).where(eq(rulesets.id, rulesetId));
     }

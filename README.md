@@ -42,6 +42,7 @@ pnpm dev:web             # web app only
 pnpm build               # build each workspace package
 pnpm test                # API core/unit coverage and web TypeScript check
 pnpm test:integration    # API persistence tests (requires PostgreSQL)
+pnpm test:e2e            # local-stack browser smoke test (requires E2E_USERNAME/E2E_PASSWORD)
 pnpm db:up               # start PostgreSQL
 pnpm db:migrate           # apply API migrations
 pnpm seed:demo            # idempotently seed all demo rulesets
@@ -73,7 +74,9 @@ The Next.js UI supports authenticated ruleset browsing, version details, validat
 
 The API implementation, tests, migrations, and GraphQL examples live in [`apps/api`](apps/api/README.md). It provides a pure TypeScript reference evaluator, lifecycle and evaluation services, PostgreSQL persistence, GraphQL operations, and operational health probes.
 
-`pnpm test` runs the API's 100% pure-core coverage check and unit tests without requiring PostgreSQL. Run `pnpm test:integration` with PostgreSQL running to verify persistence and transactional audit behavior.
+`pnpm test` runs the API's 100% pure-core coverage check and unit tests without requiring PostgreSQL. Run `pnpm test:integration` with PostgreSQL running to verify lifecycle transactions, audit behavior, and persistence of evaluation results and traces.
+
+For a browser-level evaluation smoke test, install Playwright's Chromium once with `pnpm --filter @osbre/web exec playwright install chromium`, then set `E2E_USERNAME` and `E2E_PASSWORD` to a local Keycloak test account and run `pnpm test:e2e`. The runner starts PostgreSQL, Redis, and Keycloak, applies migrations, seeds demo rules, and starts the API/web apps as needed. It signs in through the local `osbre` realm, evaluates both loan-underwriting fixtures, and reads the saved evaluation records back through the authenticated GraphQL BFF. The local Keycloak `admin` / `admin` account is development-only; never use these credentials outside local development. Containers are left running after the tests, matching `pnpm dev` behavior. If an existing Keycloak container predates the current realm fixture and the test account is missing, recreate the disposable identity container with `docker compose rm -sf keycloak && pnpm identity:up`; this resets local Keycloak users and realm data but leaves PostgreSQL data intact.
 
 ## UI design system
 
