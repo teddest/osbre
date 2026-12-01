@@ -59,6 +59,7 @@ export interface StoredRulesetPage {
 export interface RulesetStore {
   createDraft(tenantId: string, input: DraftRulesetInput, actor?: AuditActor): Promise<StoredRulesetVersion>;
   findRuleset(tenantId: string, rulesetId: string): Promise<StoredRuleset | null>;
+  renameRuleset(tenantId: string, rulesetId: string, name: string, actor?: AuditActor): Promise<"renamed" | "notFound" | "nameConflict">;
   deleteRuleset(tenantId: string, rulesetId: string, actor?: AuditActor): Promise<"deleted" | "notFound" | "hasEvaluations">;
   findVersion(tenantId: string, versionId: string): Promise<StoredRulesetVersion | null>;
   findLatestVersion(tenantId: string, rulesetId: string): Promise<StoredRulesetVersion | null>;

@@ -152,6 +152,44 @@ test("GraphQL requires ruleset write permission and passes actor when deleting r
   }
 });
 
+test("GraphQL renames display names within the authorized tenant", async () => {
+  const base = services();
+  let renameInput: { tenantId?: string; rulesetId?: string; name?: string; actor?: unknown } = {};
+  const app = await buildApp({
+    logger: false,
+    ...authOptions(),
+    services: services({
+      rulesets: {
+        ...base.rulesets,
+        renameRuleset: async (tenantId: string, rulesetId: string, name: string, actor: unknown) => {
+          renameInput = { tenantId, rulesetId, name, actor };
+          if (name === "Conflict") throw new ApplicationError("RULESET_NAME_CONFLICT", "Display name is already in use");
+        },
+      } as ApiServices["rulesets"],
+    }),
+  });
+  try {
+    const response = await app.inject({
+      method: "POST", url: "/graphql", headers: { authorization: "Bearer valid-test-token" },
+      payload: { query: 'mutation { renameRuleset(rulesetId: "ruleset-1", name: "New display name") }' },
+    });
+    assert.deepEqual(response.json().data, { renameRuleset: true });
+    assert.deepEqual(renameInput, {
+      tenantId: "tenant-a",
+      rulesetId: "ruleset-1",
+      name: "New display name",
+      actor: { issuer: "https://issuer.example", subject: "test-user" },
+    });
+    const conflict = await app.inject({
+      method: "POST", url: "/graphql", headers: { authorization: "Bearer valid-test-token" },
+      payload: { query: 'mutation { renameRuleset(rulesetId: "ruleset-1", name: "Conflict") }' },
+    });
+    assert.equal(conflict.json().errors[0].extensions.code, "RULESET_NAME_CONFLICT");
+  } finally {
+    await app.close();
+  }
+});
+
 test("GraphQL passes authenticated identity to ruleset and evaluation services", async () => {
   let rulesetActor: unknown;
   let evaluationActor: unknown;
