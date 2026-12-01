@@ -18,6 +18,17 @@ export class RulesetService {
     return this.store.findRuleset(tenantId, rulesetId);
   }
 
+  async deleteRuleset(tenantId: string, rulesetId: string, actor?: AuditActor): Promise<void> {
+    const result = await this.store.deleteRuleset(tenantId, rulesetId, actor);
+    if (result === "notFound") throw new ApplicationError("RULESET_NOT_FOUND", `Ruleset '${rulesetId}' was not found`);
+    if (result === "hasEvaluations") {
+      throw new ApplicationError(
+        "RULESET_HAS_EVALUATIONS",
+        "This ruleset has evaluation history and cannot be deleted. Keep it for its history or remove the linked evaluations first.",
+      );
+    }
+  }
+
   async listRulesets(tenantId: string, input: { first?: number | null; after?: string | null; search?: string | null } = {}) {
     const page = await this.store.listRulesets(tenantId, {
       first: normalizePageSize(input.first),

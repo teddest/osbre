@@ -12,6 +12,7 @@ import { AdvancedDraftTester, DraftTester } from "./draft-tester";
 import { DecisionTableEditor } from "./decision-table-editor";
 
 interface RuleDraft {
+  editorKey: number;
   id: string;
   priority: number;
   factType: string;
@@ -45,7 +46,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function makeRuleDraft(value: unknown, index: number): RuleDraft {
+function makeRuleDraft(value: unknown, index: number, editorKey: number): RuleDraft {
   const source = isRecord(value) ? value : {};
   const when = Array.isArray(source.when) && isRecord(source.when[0]) ? source.when[0] : {};
   const condition = isRecord(source.condition) && source.condition.kind === "compare" ? source.condition : {};
@@ -62,6 +63,7 @@ function makeRuleDraft(value: unknown, index: number): RuleDraft {
     Array.isArray(source.when) && source.when.length === 1 && Array.isArray(source.actions) && source.actions.length === 1,
   );
   return {
+    editorKey,
     id: typeof source.id === "string" ? source.id.replace(/[-_]+/g, " ") : `Rule ${index + 1}`,
     priority: typeof source.priority === "number" ? source.priority : 100 - index,
     factType: typeof when.type === "string" ? when.type : "order",
@@ -313,8 +315,9 @@ export function RuleEditor({
   const [state, formAction, pending] = useActionState(saveDraft.bind(null, rulesetId, versionId), initialState);
   const parsed = useMemo(() => isRecord(definition) ? definition as RuleSetDefinition : {}, [definition]);
   const [rules, setRules] = useState<RuleDraft[]>(() =>
-    (Array.isArray(parsed.rules) ? parsed.rules : []).map(makeRuleDraft),
+    (Array.isArray(parsed.rules) ? parsed.rules : []).map((rule, index) => makeRuleDraft(rule, index, index)),
   );
+  const nextRuleEditorKey = useRef(rules.length);
   const [advancedText, setAdvancedText] = useState(() => JSON.stringify(parsed, null, 2));
   const advancedDefinition = useMemo(() => {
     try {
@@ -405,17 +408,15 @@ export function RuleEditor({
 
               <div className="space-y-osbre-lg" hidden={!allSupported}>
               {rules.length > 0 ? rules.map((rule, index) => (
-                <section className="space-y-osbre-md rounded-card border border-border bg-background p-osbre-md md:p-osbre-lg" key={`${rule.id}-${index}`}>
+                <section className="space-y-osbre-md rounded-card border border-border bg-background p-osbre-md md:p-osbre-lg" key={rule.editorKey}>
                   <div className="flex flex-wrap items-start justify-between gap-osbre-sm">
                     <div className="space-y-osbre-xxs">
                       <p className="font-mono text-osbre-eyebrow font-medium uppercase text-muted-foreground">Rule {String(index + 1).padStart(2, "0")}</p>
                       <h3 className="text-osbre-subheading font-semibold">When these details match</h3>
                     </div>
-                    {rules.length > 1 && (
-                      <Button aria-label={`Remove rule ${index + 1}`} onClick={() => setRules((current) => current.filter((_, i) => i !== index))} type="button" variant="ghost" size="sm">
-                        <Trash2 aria-hidden="true" /> Remove
-                      </Button>
-                    )}
+                    <Button aria-label={`Remove rule ${index + 1}`} onClick={() => setRules((current) => current.filter((_, i) => i !== index))} type="button" variant="ghost" size="sm">
+                      <Trash2 aria-hidden="true" /> Remove
+                    </Button>
                   </div>
 
                   <div className="grid gap-osbre-md md:grid-cols-2">
@@ -509,7 +510,10 @@ export function RuleEditor({
               )}
 
               <div className="flex flex-wrap items-center justify-between gap-osbre-sm">
-                <Button onClick={() => setRules((current) => [...current, makeRuleDraft({ id: `new-rule-${current.length + 1}`, priority: 100 - current.length, when: [{ type: "order", binding: "order" }], condition: { kind: "compare", operator: "greaterThanOrEqual", left: { kind: "path", binding: "order", path: "total" }, right: { kind: "literal", value: 1000 } }, actions: [{ kind: "emitCommand", type: "requireManualReview", payload: { reason: "The rule conditions were met." } }] }, current.length)])} type="button" variant="outline">
+                <Button onClick={() => setRules((current) => {
+                  const editorKey = nextRuleEditorKey.current++;
+                  return [...current, makeRuleDraft({ id: `new-rule-${current.length + 1}`, priority: 100 - current.length, when: [{ type: "order", binding: "order" }], condition: { kind: "compare", operator: "greaterThanOrEqual", left: { kind: "path", binding: "order", path: "total" }, right: { kind: "literal", value: 1000 } }, actions: [{ kind: "emitCommand", type: "requireManualReview", payload: { reason: "The rule conditions were met." } }] }, current.length, editorKey)];
+                })} type="button" variant="outline">
                   <Plus aria-hidden="true" /> Add a rule
                 </Button>
                 <div className="flex flex-wrap items-center gap-osbre-sm">

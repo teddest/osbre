@@ -3,6 +3,7 @@
 import { useActionState, useEffect, useRef, useState, type ChangeEvent } from "react";
 import Link from "next/link";
 import { ArrowLeft, Braces, Check, CircleAlert, CircleCheck, LoaderCircle, Plus, Trash2, Upload } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { submitRuleset, type RulesetFormState } from "./actions";
@@ -48,6 +49,21 @@ function formatTableCell(value: unknown): string {
   return JSON.stringify(value) ?? "Not set";
 }
 
+function readableOperator(value: unknown): string {
+  if (typeof value !== "string") return "equals";
+  const labels: Record<string, string> = {
+    equals: "is equal to",
+    notEquals: "is not equal to",
+    greaterThan: "is greater than",
+    greaterThanOrEqual: "is at least",
+    lessThan: "is less than",
+    lessThanOrEqual: "is at most",
+    in: "is one of",
+    contains: "contains",
+  };
+  return labels[value] ?? value;
+}
+
 function slugify(value: string, fallback: string): string {
   const slug = value.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
   return slug || fallback;
@@ -88,6 +104,7 @@ function parseRuleValue(rule: RuleDraft): { valid: true; value: unknown } | { va
 }
 
 function buildRuleDefinition(key: string, rules: RuleDraft[]): Record<string, unknown> | null {
+  if (rules.length === 0) return null;
   const builtRules: Array<Record<string, unknown>> = [];
   for (const [index, rule] of rules.entries()) {
     const factType = rule.factType.trim();
@@ -288,6 +305,9 @@ export function RulesetForm() {
 
             {tableDefinition === null ? (
               <div className="space-y-osbre-md">
+                {rules.length === 0 && (
+                  <p className="rounded-control border border-dashed border-border p-osbre-lg text-osbre-body text-muted-foreground">No rules yet. Add a rule to define this ruleset.</p>
+                )}
                 {rules.map((rule, index) => {
                   const fieldId = `rule-${rule.key}-field`;
                   const valueId = `rule-${rule.key}-value`;
@@ -300,11 +320,9 @@ export function RulesetForm() {
                           <p className="font-mono text-osbre-eyebrow font-medium uppercase text-muted-foreground">Rule {String(index + 1).padStart(2, "0")}</p>
                           <h2 className="text-osbre-subheading font-semibold">When these details match</h2>
                         </div>
-                        {rules.length > 1 && (
-                          <Button aria-label={`Remove rule ${index + 1}`} onClick={() => setRules((current) => current.filter((item) => item.key !== rule.key))} type="button" variant="ghost" size="sm">
-                            <Trash2 aria-hidden="true" /> Remove
-                          </Button>
-                        )}
+                        <Button aria-label={`Remove rule ${index + 1}`} onClick={() => setRules((current) => current.filter((item) => item.key !== rule.key))} type="button" variant="ghost" size="sm">
+                          <Trash2 aria-hidden="true" /> Remove
+                        </Button>
                       </header>
 
                       <div className="grid gap-osbre-md md:grid-cols-2">
@@ -389,7 +407,7 @@ export function RulesetForm() {
                 })}
 
                 <Button disabled={pending} onClick={() => setRules((current) => [...current, createRule(Math.max(0, ...current.map((rule) => rule.key)) + 1)])} type="button" variant="outline">
-                  <Plus aria-hidden="true" /> Add another rule
+                  <Plus aria-hidden="true" /> Add a rule
                 </Button>
               </div>
             ) : (
@@ -400,42 +418,38 @@ export function RulesetForm() {
                   <p><span className="font-medium">Rows:</span> {importedRows.length}</p>
                 </div>
                 {importedColumns.length > 0 && importedRows.length > 0 ? (
-                  <div className="overflow-x-auto rounded-control border border-border">
-                    <table className="w-full min-w-max border-collapse text-left text-osbre-small">
-                      <caption className="sr-only">Imported decision table input cells and command outputs</caption>
-                      <thead className="bg-secondary text-foreground">
-                        <tr>
-                          <th className="p-osbre-sm font-semibold" scope="col">Row</th>
-                          {importedColumns.map((column, index) => (
-                            <th className="p-osbre-sm font-semibold" key={String(column.id ?? index)} scope="col">
-                              <span>{String(column.id ?? `Input ${index + 1}`)}</span>
-                              <span className="mt-osbre-xxs block font-normal text-muted-foreground">{String(column.path ?? "path")} · {String(column.operator ?? "equals")}</span>
-                            </th>
-                          ))}
-                          <th className="p-osbre-sm font-semibold" scope="col">Command</th>
-                          <th className="p-osbre-sm font-semibold" scope="col">Payload</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {importedRows.map((row, rowIndex) => {
-                          const entry = isRecord(row) ? row : {};
-                          const cells = Array.isArray(entry.cells) ? entry.cells : [];
-                          return (
-                            <tr className="border-t border-border odd:bg-background even:bg-secondary/40" key={String(entry.id ?? rowIndex)}>
-                              <th className="p-osbre-sm font-medium" scope="row">{String(entry.id ?? `Row ${rowIndex + 1}`)}</th>
-                              {importedColumns.map((column, columnIndex) => (
-                                <td className="p-osbre-sm font-mono text-foreground" key={String(column.id ?? columnIndex)}>{formatTableCell(cells[columnIndex])}</td>
-                              ))}
-                              <td className="p-osbre-sm font-medium">{String(entry.commandType ?? "Not set")}</td>
-                              <td className="max-w-72 p-osbre-sm">
-                                <pre className="whitespace-pre-wrap break-words font-mono text-osbre-small">{JSON.stringify(entry.payload ?? {}, null, 2)}</pre>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
+                  <ol aria-label="Imported decision rows" className="space-y-osbre-sm">
+                    {importedRows.map((row, rowIndex) => {
+                      const entry = isRecord(row) ? row : {};
+                      const cells = Array.isArray(entry.cells) ? entry.cells : [];
+                      return (
+                        <li key={String(entry.id ?? rowIndex)}>
+                          <article className="space-y-osbre-md rounded-card border border-border bg-background p-osbre-md">
+                            <header className="flex flex-wrap items-center justify-between gap-osbre-sm">
+                              <h3 className="font-mono text-osbre-body font-semibold">{String(entry.id ?? `Row ${rowIndex + 1}`)}</h3>
+                              <Badge variant="secondary">{String(entry.commandType ?? "Command not set")}</Badge>
+                            </header>
+                            <section className="space-y-osbre-xs">
+                              <h4 className="text-osbre-small font-semibold text-foreground">Input conditions</h4>
+                              <dl className="grid gap-osbre-xs sm:grid-cols-2 xl:grid-cols-4">
+                                {importedColumns.map((column, columnIndex) => (
+                                  <div className="min-w-0 rounded-control border border-border bg-secondary/50 p-osbre-sm" key={String(column.id ?? columnIndex)}>
+                                    <dt className="break-words text-osbre-small font-medium">{String(column.path ?? column.id ?? `Input ${columnIndex + 1}`)}</dt>
+                                    <dd className="mt-osbre-xxs break-words font-mono text-osbre-small text-foreground">{formatTableCell(cells[columnIndex])}</dd>
+                                    <dd className="mt-osbre-xxs text-osbre-small text-muted-foreground">{readableOperator(column.operator)}</dd>
+                                  </div>
+                                ))}
+                              </dl>
+                            </section>
+                            <section className="min-w-0 space-y-osbre-xs">
+                              <h4 className="text-osbre-small font-semibold text-foreground">Command payload</h4>
+                              <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-control border border-border bg-secondary p-osbre-sm font-mono text-osbre-small">{JSON.stringify(entry.payload ?? {}, null, 2)}</pre>
+                            </section>
+                          </article>
+                        </li>
+                      );
+                    })}
+                  </ol>
                 ) : (
                   <p className="rounded-control border border-osbre-warning/40 bg-osbre-warning/10 p-osbre-md text-osbre-small">The table has no previewable rows or columns. API validation will show the definition issues.</p>
                 )}

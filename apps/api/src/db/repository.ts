@@ -1,4 +1,4 @@
-import { and, desc, eq, ilike, lt, or } from "drizzle-orm";
+import { and, count, desc, eq, ilike, inArray, lt, or } from "drizzle-orm";
 import type { EvaluationResult } from "../core/index.js";
 import type {
   AuditActor,
@@ -96,6 +96,44 @@ export class DrizzleRulePersistence implements RulePersistence, RulesetStore, Ev
     const [value] = await this.database.select().from(rulesets)
       .where(and(eq(rulesets.tenantId, tenantId), eq(rulesets.id, rulesetId))).limit(1);
     return value === undefined ? null : mapRuleset(value);
+  }
+
+  async deleteRuleset(tenantId: string, rulesetId: string, actor?: AuditActor): Promise<"deleted" | "notFound" | "hasEvaluations"> {
+    return this.database.transaction(async (tx) => {
+      const [ruleset] = await tx.select({ id: rulesets.id, key: rulesets.key, name: rulesets.name })
+        .from(rulesets)
+        .where(and(eq(rulesets.tenantId, tenantId), eq(rulesets.id, rulesetId)))
+        .limit(1);
+      if (ruleset === undefined) return "notFound";
+
+      const versions = await tx.select({ id: rulesetVersions.id })
+        .from(rulesetVersions)
+        .where(and(eq(rulesetVersions.tenantId, tenantId), eq(rulesetVersions.rulesetId, rulesetId)));
+      const versionIds = versions.map((version) => version.id);
+      if (versionIds.length > 0) {
+        const [evaluationCount] = await tx.select({ count: count() })
+          .from(evaluations)
+          .where(and(eq(evaluations.tenantId, tenantId), inArray(evaluations.rulesetVersionId, versionIds)));
+        if ((evaluationCount?.count ?? 0) > 0) return "hasEvaluations";
+      }
+
+      const [deleted] = await tx.delete(rulesets)
+        .where(and(eq(rulesets.tenantId, tenantId), eq(rulesets.id, rulesetId)))
+        .returning({ id: rulesets.id });
+      if (deleted === undefined) return "notFound";
+      await tx.insert(auditEvents).values({
+        tenantId,
+        rulesetId: null,
+        eventType: "rulesetDeleted",
+        subjectType: "ruleset",
+        subjectId: rulesetId,
+        details: { key: ruleset.key, name: ruleset.name },
+        actorIssuer: actor?.issuer,
+        actorSubject: actor?.subject,
+        actorDisplayName: actor?.displayName,
+      });
+      return "deleted";
+    });
   }
 
   async findVersion(tenantId: string, versionId: string): Promise<StoredRulesetVersion | null> {
