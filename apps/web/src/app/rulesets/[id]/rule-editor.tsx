@@ -104,16 +104,16 @@ function FactPatternNode({ pattern, index }: { pattern: unknown; index: number }
   const factType = typeof source.type === "string" ? source.type : "[unknown fact type]";
   const binding = typeof source.binding === "string" ? source.binding : `fact${index + 1}`;
   return (
-    <div className="space-y-osbre-xs rounded-control border border-border bg-background p-osbre-sm">
+    <div className="space-y-osbre-xs rounded-control border border-foreground/15 bg-background p-osbre-sm">
       <div className="flex flex-wrap items-center gap-osbre-xs">
         <Badge variant="secondary">Fact</Badge>
         <code className="font-mono text-osbre-small">{factType}</code>
-        <span className="text-osbre-small text-muted-foreground">bound as</span>
+        <span className="text-osbre-small text-foreground">bound as</span>
         <code className="font-mono text-osbre-small">{binding}</code>
       </div>
       {source.where !== undefined && (
         <div className="space-y-osbre-xs border-l border-border pl-osbre-md">
-          <p className="text-osbre-small font-medium text-muted-foreground">Pattern condition</p>
+          <p className="text-osbre-small font-medium text-foreground">Pattern condition</p>
           <ConditionTree condition={source.where} />
         </div>
       )}
@@ -129,9 +129,9 @@ function ConditionTree({ condition }: { condition: unknown }) {
   if (condition.kind === "compare") {
     const operator = typeof condition.operator === "string" ? conditionOperators[condition.operator] ?? condition.operator : "?";
     return (
-      <div className="flex flex-wrap items-center gap-osbre-xs rounded-control border border-border bg-background p-osbre-sm">
+      <div className="flex flex-wrap items-center gap-osbre-xs rounded-control border border-foreground/15 bg-background p-osbre-sm">
         <code className="break-all font-mono text-osbre-small">{expressionText(condition.left)}</code>
-        <Badge variant="outline">{operator}</Badge>
+        <Badge variant="secondary">{operator}</Badge>
         <code className="break-all font-mono text-osbre-small">{expressionText(condition.right)}</code>
       </div>
     );
@@ -141,9 +141,9 @@ function ConditionTree({ condition }: { condition: unknown }) {
     const children = Array.isArray(condition.conditions) ? condition.conditions : [];
     const label = condition.kind === "all" ? "ALL — every condition must match" : "ANY — at least one condition must match";
     return (
-      <section className="space-y-osbre-sm rounded-card border border-border bg-secondary/30 p-osbre-sm">
+      <section className="space-y-osbre-sm rounded-card border border-foreground/15 bg-secondary p-osbre-sm">
         <div className="flex flex-wrap items-center gap-osbre-xs">
-          <Badge variant={condition.kind === "all" ? "outline" : "info"}>{condition.kind.toUpperCase()}</Badge>
+          <Badge variant={condition.kind === "all" ? "secondary" : "info"}>{condition.kind.toUpperCase()}</Badge>
           <p className="text-osbre-small font-medium">{label}</p>
         </div>
         {children.length > 0 ? (
@@ -157,8 +157,8 @@ function ConditionTree({ condition }: { condition: unknown }) {
 
   if (condition.kind === "not") {
     return (
-      <section className="space-y-osbre-xs rounded-card border border-border bg-secondary/30 p-osbre-sm">
-        <Badge variant="outline">NOT</Badge>
+      <section className="space-y-osbre-xs rounded-card border border-foreground/15 bg-secondary p-osbre-sm">
+        <Badge variant="secondary">NOT</Badge>
         <div className="border-l border-border pl-osbre-md"><ConditionTree condition={condition.condition} /></div>
       </section>
     );
@@ -167,11 +167,11 @@ function ConditionTree({ condition }: { condition: unknown }) {
   if (condition.kind === "exists" || condition.kind === "notExists") {
     const pattern = isRecord(condition.pattern) ? condition.pattern : {};
     return (
-      <section className="space-y-osbre-xs rounded-card border border-border bg-secondary/30 p-osbre-sm">
+      <section className="space-y-osbre-xs rounded-card border border-foreground/15 bg-secondary p-osbre-sm">
         <div className="flex flex-wrap items-center gap-osbre-xs">
-          <Badge variant={condition.kind === "exists" ? "info" : "outline"}>{condition.kind === "exists" ? "EXISTS" : "NOT EXISTS"}</Badge>
+          <Badge variant={condition.kind === "exists" ? "info" : "secondary"}>{condition.kind === "exists" ? "EXISTS" : "NOT EXISTS"}</Badge>
           <span className="text-osbre-small">{typeof pattern.type === "string" ? pattern.type : "[unknown fact type]"}</span>
-          <span className="text-osbre-small text-muted-foreground">as</span>
+          <span className="text-osbre-small text-foreground">as</span>
           <code className="font-mono text-osbre-small">{typeof pattern.binding === "string" ? pattern.binding : "[unknown binding]"}</code>
         </div>
         {pattern.where !== undefined && (
@@ -195,15 +195,15 @@ function RuleLogicTree({ rule, index }: { rule: unknown; index: number }) {
   const priority = typeof source.priority === "number" ? source.priority : null;
 
   return (
-    <article className="space-y-osbre-md rounded-card border border-border bg-background p-osbre-md md:p-osbre-lg">
+    <article className="space-y-osbre-md rounded-card border border-foreground/15 bg-background p-osbre-md md:p-osbre-lg">
       <header className="flex flex-wrap items-center justify-between gap-osbre-sm">
         <h3 className="font-mono text-osbre-body font-semibold">{ruleId}</h3>
-        {priority !== null && <Badge variant="outline">Priority {priority}</Badge>}
+        {priority !== null && <Badge variant="secondary">Priority {priority}</Badge>}
       </header>
 
       <section className="space-y-osbre-sm">
         <div className="flex flex-wrap items-center gap-osbre-xs">
-          <h4 className="text-osbre-small font-semibold uppercase tracking-wide text-muted-foreground">Fact patterns</h4>
+          <h4 className="text-osbre-small font-semibold uppercase tracking-wide text-foreground">Fact patterns</h4>
           {patterns.length > 1 && <Badge variant="secondary">JOIN · ALL</Badge>}
         </div>
         {patterns.length > 0
@@ -212,14 +212,14 @@ function RuleLogicTree({ rule, index }: { rule: unknown; index: number }) {
       </section>
 
       <section className="space-y-osbre-sm">
-        <h4 className="text-osbre-small font-semibold uppercase tracking-wide text-muted-foreground">Condition tree</h4>
+        <h4 className="text-osbre-small font-semibold uppercase tracking-wide text-foreground">Condition tree</h4>
         {source.condition === undefined
           ? <p className="rounded-control border border-dashed border-border p-osbre-sm text-osbre-small text-muted-foreground">No additional condition.</p>
           : <ConditionTree condition={source.condition} />}
       </section>
 
       <section className="space-y-osbre-sm">
-        <h4 className="text-osbre-small font-semibold uppercase tracking-wide text-muted-foreground">Actions</h4>
+        <h4 className="text-osbre-small font-semibold uppercase tracking-wide text-foreground">Actions</h4>
         {actions.length > 0 ? (
           <ol className="space-y-osbre-xs">
             {actions.map((actionValue, actionIndex) => {
@@ -229,13 +229,13 @@ function RuleLogicTree({ rule, index }: { rule: unknown; index: number }) {
               const dataKey = kind === "assertFact" || kind === "inferFact" ? "data" : "payload";
               const data = action[dataKey];
               return (
-                <li className="space-y-osbre-xs rounded-control border border-border bg-background p-osbre-sm" key={`${ruleId}-action-${actionIndex}`}>
+                <li className="space-y-osbre-xs rounded-control border border-foreground/15 bg-background p-osbre-sm" key={`${ruleId}-action-${actionIndex}`}>
                   <div className="flex flex-wrap items-center gap-osbre-xs">
                     <Badge variant="secondary">{kind}</Badge>
                     {actionType && <code className="font-mono text-osbre-small">{actionType}</code>}
                   </div>
                   {data !== undefined && (
-                    <details className="rounded-control border border-border bg-secondary/40">
+                    <details className="rounded-control border border-foreground/15 bg-secondary">
                       <summary className="cursor-pointer px-osbre-sm py-osbre-xs text-osbre-small font-medium">{kind === "inferFact" ? "Inferred fact template" : kind === "assertFact" ? "Asserted fact data" : "Action payload"}</summary>
                       <pre className="overflow-x-auto border-t border-border p-osbre-sm font-mono text-osbre-small">{JSON.stringify(data, null, 2) ?? "null"}</pre>
                     </details>
