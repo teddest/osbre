@@ -1,6 +1,19 @@
 # OSBRE
 
-OSBRE is a pnpm workspace containing the GraphQL API and a Next.js console scaffold.
+OSBRE (Open Source Business Rules Engine) helps teams move operational decisions out of application code and into explicit, versioned business rules. Applications submit facts to OSBRE and receive decisions, commands, derived facts, query results, and an explanation of how the rules reached them.
+
+The project includes a GraphQL API and an authenticated Next.js console. Rules are data-only JSON—not embedded scripts—so definitions can be validated, versioned, reviewed, and evaluated consistently. OSBRE is designed for stateless evaluations: each request uses one selected ruleset version and its own facts; working memory does not persist between requests.
+
+## What it does
+
+- **Model business decisions:** Define fact patterns, joins, comparisons, nested conditions, and actions in the JSON rules AST, or author tabular decisions with the visual decision-table editor.
+- **Infer facts with justification:** Rules can assert durable evaluation facts or infer logical conclusions. Inferred facts carry activation provenance, can support chained inference, and are withdrawn when their grounded support disappears.
+- **Query evaluation results:** Declare named, parameterized, read-only queries to retrieve matching asserted or inferred facts after inference completes.
+- **Explain outcomes:** Inspect emitted commands, final working memory, query bindings, metrics, and ordered evaluation traces.
+- **Manage changes safely:** Validate drafts, publish immutable ruleset versions, activate a selected version, and run tenant-scoped evaluations through GraphQL or the console.
+- **Protect evaluation data:** OIDC authentication, tenant isolation, operation permissions, actor attribution, and configurable evaluation-data redaction are built in.
+
+OSBRE does not execute user-provided code or maintain long-lived rule-engine sessions. Inference and queries are bounded to a single evaluation.
 
 ## Local development
 
@@ -63,7 +76,9 @@ pnpm --filter @osbre/api build
 pnpm --filter @osbre/web build
 ```
 
-The Next.js UI supports authenticated ruleset browsing, version details, validation, draft creation, advanced JSON ruleset editing, visual decision-table editing, JSON/CSV import/export and preview, and evaluation of active immutable versions with input facts, inference provenance, named-query results, metrics, commands, and execution traces. Local development seeds active examples for:
+### Included examples
+
+The local `local` tenant is seeded with active rulesets that demonstrate inference, queries, joins, thresholds, and multi-stage decisions:
 
 - **Customer loyalty pricing:** infer tier-based discount entitlements, emit discount commands from those conclusions, and query entitlements by customer.
 - **Order shipping:** infer standard shipping quotes at the 75 threshold, emit rate commands, and query quotes by order.
