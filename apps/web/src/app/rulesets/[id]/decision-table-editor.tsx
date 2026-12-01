@@ -498,7 +498,7 @@ export function DecisionTableEditor({
                         {table.columns.map((column, index) => <th className="p-osbre-sm font-medium" key={`${column.id}-${index}`}>{column.path || column.id}</th>)}
                         <th className="p-osbre-sm font-medium">Command type</th>
                         <th className="p-osbre-sm font-medium">Payload JSON</th>
-                        <th className="p-osbre-sm font-medium"><span className="sr-only">Actions</span></th>
+                        <th aria-label="Row actions" className="p-osbre-sm font-medium" scope="col">Actions</th>
                       </tr>
                     </thead>
                     <tbody>
