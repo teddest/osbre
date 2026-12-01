@@ -1,0 +1,7 @@
+[
+  {
+    "id": "expense-manager",
+    "type": "expense",
+    "data": { "id": "expense-manager", "amount": 1750 }
+  }
+]

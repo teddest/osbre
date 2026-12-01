@@ -1,0 +1,7 @@
+[
+  {
+    "id": "expense-small",
+    "type": "expense",
+    "data": { "id": "expense-small", "amount": 750 }
+  }
+]

@@ -1,0 +1,7 @@
+[
+  {
+    "id": "expense-executive",
+    "type": "expense",
+    "data": { "id": "expense-executive", "amount": 6500 }
+  }
+]

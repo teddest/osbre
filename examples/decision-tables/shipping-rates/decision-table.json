@@ -1,0 +1,48 @@
+{
+  "kind": "decisionTable",
+  "id": "decision-table-shipping-rates",
+  "version": 1,
+  "operatorVersion": "v1",
+  "hitPolicy": "first",
+  "factType": "order",
+  "binding": "order",
+  "columns": [
+    { "id": "region", "path": "region", "operator": "equals" },
+    { "id": "subtotal", "path": "subtotal", "operator": "greaterThanOrEqual" }
+  ],
+  "rows": [
+    {
+      "id": "north-free-shipping",
+      "cells": ["north", 75],
+      "commandType": "setShippingRate",
+      "payload": {
+        "orderId": { "$path": "order.id" },
+        "method": "standard",
+        "amount": 0,
+        "reason": "north-region free-shipping threshold met"
+      }
+    },
+    {
+      "id": "north-standard-shipping",
+      "cells": ["north", 0],
+      "commandType": "setShippingRate",
+      "payload": {
+        "orderId": { "$path": "order.id" },
+        "method": "standard",
+        "amount": 4.95,
+        "reason": "north-region standard rate"
+      }
+    },
+    {
+      "id": "other-region-standard-shipping",
+      "cells": [{ "kind": "any" }, 0],
+      "commandType": "setShippingRate",
+      "payload": {
+        "orderId": { "$path": "order.id" },
+        "method": "standard",
+        "amount": 7.95,
+        "reason": "standard regional rate"
+      }
+    }
+  ]
+}

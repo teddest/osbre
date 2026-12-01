@@ -1,7 +1,7 @@
 import "../config/env.js";
 import { createHash, randomUUID } from "node:crypto";
 import { and, eq, inArray } from "drizzle-orm";
-import { assertValidRuleSet } from "../core/index.js";
+import { assertValidRuleDefinition } from "../core/index.js";
 import { createDatabase } from "./client.js";
 import { demoRulesets } from "./demo-rules.js";
 import { auditEvents, evaluations, rulesetVersions, rulesets } from "./schema.js";
@@ -22,7 +22,7 @@ if (resetLocal) {
 
 const database = createDatabase(databaseUrl);
 try {
-  for (const demo of demoRulesets) assertValidRuleSet(demo.definition);
+  for (const demo of demoRulesets) assertValidRuleDefinition(demo.definition);
 
   if (resetLocal) {
     const deleted = await database.db.transaction(async (tx) => {

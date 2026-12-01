@@ -1,11 +1,13 @@
-import type { RuleSet } from "../core/index.js";
+import type { DecisionTable, RuleSet } from "../core/index.js";
 import { loanUnderwritingDefinition } from "./demo-loan-underwriting.js";
+import { inferenceAndQueryDefinition } from "./demo-inference-and-query.js";
+import { healthcareEngagementDefinition } from "./demo-healthcare-engagement.js";
 
 export interface DemoRuleset {
   key: string;
   name: string;
   description: string;
-  definition: RuleSet;
+  definition: RuleSet | DecisionTable;
 }
 
 export const demoRulesets: DemoRuleset[] = [
@@ -405,5 +407,90 @@ export const demoRulesets: DemoRuleset[] = [
     name: "Loan underwriting workflow",
     description: "Make explainable approve, decline, or manual-review decisions from linked applicant, application, credit, identity, product, and fraud facts.",
     definition: loanUnderwritingDefinition,
+  },
+  {
+    key: "decision-table-shipping-rates",
+    name: "Shipping rates decision table",
+    description: "Select a shipping rate by region and subtotal using a prioritized native decision table.",
+    definition: {
+      kind: "decisionTable",
+      id: "decision-table-shipping-rates",
+      version: 1,
+      operatorVersion: "v1",
+      hitPolicy: "first",
+      factType: "order",
+      binding: "order",
+      columns: [
+        { id: "region", path: "region", operator: "equals" },
+        { id: "subtotal", path: "subtotal", operator: "greaterThanOrEqual" },
+      ],
+      rows: [
+        {
+          id: "north-free-shipping",
+          cells: ["north", 75],
+          commandType: "setShippingRate",
+          payload: { orderId: { $path: "order.id" }, method: "standard", amount: 0, reason: "north-region free-shipping threshold met" },
+        },
+        {
+          id: "north-standard-shipping",
+          cells: ["north", 0],
+          commandType: "setShippingRate",
+          payload: { orderId: { $path: "order.id" }, method: "standard", amount: 4.95, reason: "north-region standard rate" },
+        },
+        {
+          id: "other-region-standard-shipping",
+          cells: [{ kind: "any" }, 0],
+          commandType: "setShippingRate",
+          payload: { orderId: { $path: "order.id" }, method: "standard", amount: 7.95, reason: "standard regional rate" },
+        },
+      ],
+    },
+  },
+  {
+    key: "decision-table-expense-routing",
+    name: "Expense routing decision table",
+    description: "Route expenses to automatic, manager, or executive approval with ordered amount thresholds.",
+    definition: {
+      kind: "decisionTable",
+      id: "decision-table-expense-routing",
+      version: 1,
+      operatorVersion: "v1",
+      hitPolicy: "first",
+      factType: "expense",
+      binding: "expense",
+      columns: [{ id: "amount", path: "amount", operator: "greaterThanOrEqual" }],
+      rows: [
+        {
+          id: "executive-approval",
+          cells: [5000],
+          commandType: "requestApproval",
+          payload: { expenseId: { $path: "expense.id" }, approverRole: "executive", reason: "expense is at least 5000" },
+        },
+        {
+          id: "manager-approval",
+          cells: [1000],
+          commandType: "requestApproval",
+          payload: { expenseId: { $path: "expense.id" }, approverRole: "manager", reason: "expense is at least 1000" },
+        },
+        {
+          id: "automatic-approval",
+          cells: [0],
+          commandType: "approveExpense",
+          payload: { expenseId: { $path: "expense.id" }, reason: "expense is below the approval threshold" },
+        },
+      ],
+    },
+  },
+  {
+    key: "customer-eligibility",
+    name: "Customer eligibility inference and query",
+    description: "Infer eligibility and discounts, retract conclusions when customer support is removed, and query discounts by customer.",
+    definition: inferenceAndQueryDefinition,
+  },
+  {
+    key: "hcp-education-omnichannel",
+    name: "HCP education omnichannel recommendation",
+    description: "Queue approved professional education recommendations only for verified healthcare professionals with active purpose- and channel-specific permission and no matching suppression.",
+    definition: healthcareEngagementDefinition,
   },
 ];
