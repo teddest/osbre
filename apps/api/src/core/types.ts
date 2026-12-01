@@ -19,7 +19,12 @@ export interface PathExpression {
   path: string;
 }
 
-export type ValueExpression = LiteralExpression | PathExpression;
+export interface ParameterExpression {
+  kind: "parameter";
+  name: string;
+}
+
+export type ValueExpression = LiteralExpression | PathExpression | ParameterExpression;
 
 export type ComparisonOperator =
   | "equals"
@@ -89,12 +94,18 @@ export interface AssertFactAction {
   data: TemplateObject;
 }
 
+export interface InferFactAction {
+  kind: "inferFact";
+  type: string;
+  data: TemplateObject;
+}
+
 export interface RetractFactAction {
   kind: "retractFact";
   binding: string;
 }
 
-export type Action = EmitCommandAction | AssertFactAction | RetractFactAction;
+export type Action = EmitCommandAction | AssertFactAction | InferFactAction | RetractFactAction;
 
 export interface Rule {
   id: string;
@@ -119,12 +130,35 @@ export interface DecisionTable {
   rows: Array<{ id: string; cells: DecisionTableCell[]; commandType: string; payload: TemplateObject }>;
 }
 
+export interface RuleQuery {
+  name: string;
+  parameters: string[];
+  when: FactPattern[];
+  condition?: Condition;
+}
+
+export interface QueryRequest {
+  name: string;
+  parameters?: Record<string, JsonValue>;
+}
+
+export interface QueryRow {
+  bindings: Record<string, Fact>;
+}
+
+export interface QueryResult {
+  name: string;
+  status: "completed" | "limited" | "incomplete";
+  rows: QueryRow[];
+}
+
 export interface RuleSet {
   id: string;
   version: number;
   operatorVersion: "v1";
   hitPolicy?: HitPolicy;
   rules: Rule[];
+  queries?: RuleQuery[];
 }
 
 export type TraceMode = "none" | "summary" | "full";
@@ -132,6 +166,7 @@ export type TraceMode = "none" | "summary" | "full";
 export interface EvaluationLimits {
   maxFirings: number;
   maxDerivedFacts: number;
+  maxQueryRows: number;
 }
 
 export interface EvaluationRequest {
@@ -140,6 +175,7 @@ export interface EvaluationRequest {
   facts: Fact[];
   traceMode?: TraceMode;
   limits?: Partial<EvaluationLimits>;
+  queries?: QueryRequest[];
 }
 
 export interface Command {
@@ -158,6 +194,10 @@ export interface TraceEvent {
     | "activationFired"
     | "factDerived"
     | "factRetracted"
+    | "inferenceSupported"
+    | "inferenceSupportWithdrawn"
+    | "inferredFactRetracted"
+    | "queryCompleted"
     | "commandEmitted"
     | "evaluationTerminated";
   ruleId?: string;
@@ -172,6 +212,7 @@ export interface EvaluationMetrics {
   inputFactCount: number;
   derivedFactCount: number;
   retractedFactCount: number;
+  inferredFactCount: number;
 }
 
 export type TerminationStatus = "completed" | "limited";
@@ -188,7 +229,8 @@ export interface EvaluationResult {
   metrics: EvaluationMetrics;
   trace: TraceEvent[];
   error?: {
-    code: "EVALUATION_LIMIT";
+    code: "EVALUATION_LIMIT" | "QUERY_RESULT_LIMIT";
     message: string;
   };
+  queryResults: QueryResult[];
 }

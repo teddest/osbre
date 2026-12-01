@@ -1,0 +1,12 @@
+[
+  {
+    "id": "customer-1",
+    "type": "customer",
+    "data": { "id": "customer-1", "tier": "gold", "revoked": false }
+  },
+  {
+    "id": "customer-2",
+    "type": "customer",
+    "data": { "id": "customer-2", "tier": "gold", "revoked": true }
+  }
+]

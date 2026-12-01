@@ -3,7 +3,7 @@ import test from "node:test";
 import { ApplicationError } from "../src/application/errors.js";
 import { buildApp } from "../src/app.js";
 import type { ApiServices } from "../src/schema.js";
-import type { EvaluationResult } from "../src/core/index.js";
+import { EvaluationRuntimeError, QueryValidationError, type EvaluationResult } from "../src/core/index.js";
 
 const version = {
   id: "version-1",
@@ -29,8 +29,10 @@ const result: EvaluationResult = {
     inputFactCount: 0,
     derivedFactCount: 0,
     retractedFactCount: 0,
+    inferredFactCount: 0,
   },
   trace: [],
+  queryResults: [],
 };
 
 const allPermissions = [
@@ -115,6 +117,7 @@ test("GraphQL passes authenticated identity to ruleset and evaluation services",
   let evaluationActor: unknown;
   let rulesetTenantId: unknown;
   let evaluationTenantId: unknown;
+  let evaluationQueries: unknown;
   const base = services();
   const app = await buildApp({
     logger: false,
@@ -130,9 +133,10 @@ test("GraphQL passes authenticated identity to ruleset and evaluation services",
       } as ApiServices["rulesets"],
       evaluations: {
         ...base.evaluations,
-        evaluate: async (input: { actor?: unknown; tenantId?: unknown }) => {
+        evaluate: async (input: { actor?: unknown; tenantId?: unknown; queries?: unknown }) => {
           evaluationTenantId = input.tenantId;
           evaluationActor = input.actor;
+          evaluationQueries = input.queries;
           return result;
         },
       } as ApiServices["evaluations"],
@@ -151,7 +155,7 @@ test("GraphQL passes authenticated identity to ruleset and evaluation services",
         }`,
         variables: {
           input: { key: "pricing", name: "Pricing", definition: version.definition },
-          evaluation: { rulesetId: "ruleset-1", facts: [] },
+          evaluation: { rulesetId: "ruleset-1", facts: [], queries: [{ name: "eligible", parameters: { id: "customer-1" } }] },
         },
       },
     });
@@ -161,6 +165,7 @@ test("GraphQL passes authenticated identity to ruleset and evaluation services",
     assert.deepEqual(evaluationActor, rulesetActor);
     assert.equal(rulesetTenantId, "tenant-a");
     assert.equal(evaluationTenantId, "tenant-a");
+    assert.deepEqual(evaluationQueries, [{ name: "eligible", parameters: { id: "customer-1" } }]);
   } finally {
     await app.close();
   }
@@ -273,6 +278,37 @@ test("GraphQL denies unauthenticated requests and principals without permissions
   } finally {
     await unauthenticatedApp.close();
     await forbiddenApp.close();
+  }
+});
+
+test("GraphQL returns stable codes for invalid query requests and inferred fact retractions", async () => {
+  const base = services();
+  const app = await buildApp({
+    logger: false,
+    ...authOptions(),
+    services: services({
+      evaluations: {
+        ...base.evaluations,
+        evaluate: async (input: { queries?: unknown[] }) => {
+          if (input.queries?.length) throw new QueryValidationError("Query 'unknown' is not declared");
+          throw new EvaluationRuntimeError();
+        },
+      } as ApiServices["evaluations"],
+    }),
+  });
+  try {
+    const invalidQuery = await app.inject({
+      method: "POST", url: "/graphql", headers: { authorization: "Bearer valid-test-token" },
+      payload: { query: "mutation($input: EvaluateInput!) { evaluate(input: $input) { status } }", variables: { input: { rulesetId: "ruleset-1", facts: [], queries: [{ name: "unknown" }] } } },
+    });
+    assert.equal(invalidQuery.json().errors[0].extensions.code, "INVALID_QUERY_REQUEST");
+    const retractInferred = await app.inject({
+      method: "POST", url: "/graphql", headers: { authorization: "Bearer valid-test-token" },
+      payload: { query: "mutation($input: EvaluateInput!) { evaluate(input: $input) { status } }", variables: { input: { rulesetId: "ruleset-1", facts: [] } } },
+    });
+    assert.equal(retractInferred.json().errors[0].extensions.code, "INFERRED_FACT_RETRACTION");
+  } finally {
+    await app.close();
   }
 });
 

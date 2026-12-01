@@ -12,7 +12,7 @@ export const demoRulesets: DemoRuleset[] = [
   {
     key: "customer-loyalty-pricing",
     name: "Customer loyalty pricing",
-    description: "Apply tier-based discounts to eligible customer orders.",
+    description: "Infer loyalty discount entitlements, emit discount commands from supported conclusions, and query entitlements by customer.",
     definition: {
       id: "customer-loyalty-pricing",
       version: 1,
@@ -29,13 +29,9 @@ export const demoRulesets: DemoRuleset[] = [
             right: { kind: "literal", value: "gold" },
           },
           actions: [{
-            kind: "emitCommand",
-            type: "applyDiscount",
-            payload: {
-              customerId: { $path: "customer.id" },
-              percentage: 15,
-              reason: "gold loyalty tier",
-            },
+            kind: "inferFact",
+            type: "loyalty-discount",
+            data: { customerId: { $path: "customer.id" }, percentage: 15, tier: "gold" },
           }],
         },
         {
@@ -49,22 +45,43 @@ export const demoRulesets: DemoRuleset[] = [
             right: { kind: "literal", value: "silver" },
           },
           actions: [{
+            kind: "inferFact",
+            type: "loyalty-discount",
+            data: { customerId: { $path: "customer.id" }, percentage: 8, tier: "silver" },
+          }],
+        },
+        {
+          id: "apply-inferred-loyalty-discount",
+          priority: 60,
+          when: [{ type: "loyalty-discount", binding: "discount" }],
+          actions: [{
             kind: "emitCommand",
             type: "applyDiscount",
             payload: {
-              customerId: { $path: "customer.id" },
-              percentage: 8,
-              reason: "silver loyalty tier",
+              customerId: { $path: "discount.customerId" },
+              percentage: { $path: "discount.percentage" },
+              reason: { $path: "discount.tier" },
             },
           }],
         },
       ],
+      queries: [{
+        name: "discountEntitlementsByCustomer",
+        parameters: ["customerId"],
+        when: [{ type: "loyalty-discount", binding: "discount" }],
+        condition: {
+          kind: "compare",
+          operator: "equals",
+          left: { kind: "path", binding: "discount", path: "customerId" },
+          right: { kind: "parameter", name: "customerId" },
+        },
+      }],
     },
   },
   {
     key: "order-shipping",
     name: "Order shipping eligibility",
-    description: "Offer free standard shipping above the order-value threshold.",
+    description: "Infer a standard shipping quote from the subtotal, emit the rate command, and query quotes by order.",
     definition: {
       id: "order-shipping",
       version: 1,
@@ -81,14 +98,9 @@ export const demoRulesets: DemoRuleset[] = [
             right: { kind: "literal", value: 75 },
           },
           actions: [{
-            kind: "emitCommand",
-            type: "setShippingRate",
-            payload: {
-              orderId: { $path: "order.id" },
-              method: "standard",
-              amount: 0,
-              reason: "subtotal meets free-shipping threshold",
-            },
+            kind: "inferFact",
+            type: "shipping-quote",
+            data: { orderId: { $path: "order.id" }, method: "standard", amount: 0, reason: "subtotal meets free-shipping threshold" },
           }],
         },
         {
@@ -102,23 +114,43 @@ export const demoRulesets: DemoRuleset[] = [
             right: { kind: "literal", value: 75 },
           },
           actions: [{
+            kind: "inferFact",
+            type: "shipping-quote",
+            data: { orderId: { $path: "order.id" }, method: "standard", amount: 7.95, reason: "standard shipping rate" },
+          }],
+        },
+        {
+          id: "apply-inferred-shipping-quote",
+          priority: 25,
+          when: [{ type: "shipping-quote", binding: "quote" }],
+          actions: [{
             kind: "emitCommand",
             type: "setShippingRate",
             payload: {
-              orderId: { $path: "order.id" },
-              method: "standard",
-              amount: 7.95,
-              reason: "standard shipping rate",
+              orderId: { $path: "quote.orderId" },
+              method: { $path: "quote.method" },
+              amount: { $path: "quote.amount" },
+              reason: { $path: "quote.reason" },
             },
           }],
         },
       ],
+      queries: [{
+        name: "shippingQuoteByOrder",
+        parameters: ["orderId"],
+        when: [{ type: "shipping-quote", binding: "quote" }],
+        condition: {
+          kind: "compare", operator: "equals",
+          left: { kind: "path", binding: "quote", path: "orderId" },
+          right: { kind: "parameter", name: "orderId" },
+        },
+      }],
     },
   },
   {
     key: "expense-approval",
     name: "Expense approval thresholds",
-    description: "Route expenses for approval based on their amount.",
+    description: "Infer approval routes from expense thresholds, dispatch approval commands, and query routes by expense ID.",
     definition: {
       id: "expense-approval",
       version: 1,
@@ -135,13 +167,9 @@ export const demoRulesets: DemoRuleset[] = [
             right: { kind: "literal", value: 5000 },
           },
           actions: [{
-            kind: "emitCommand",
-            type: "requestApproval",
-            payload: {
-              expenseId: { $path: "expense.id" },
-              approverRole: "executive",
-              reason: "expense is at least 5000",
-            },
+            kind: "inferFact",
+            type: "expense-routing",
+            data: { expenseId: { $path: "expense.id" }, outcome: "approval_required", approverRole: "executive", amount: { $path: "expense.amount" } },
           }],
         },
         {
@@ -166,13 +194,9 @@ export const demoRulesets: DemoRuleset[] = [
             ],
           },
           actions: [{
-            kind: "emitCommand",
-            type: "requestApproval",
-            payload: {
-              expenseId: { $path: "expense.id" },
-              approverRole: "manager",
-              reason: "expense is at least 1000",
-            },
+            kind: "inferFact",
+            type: "expense-routing",
+            data: { expenseId: { $path: "expense.id" }, outcome: "approval_required", approverRole: "manager", amount: { $path: "expense.amount" } },
           }],
         },
         {
@@ -186,21 +210,50 @@ export const demoRulesets: DemoRuleset[] = [
             right: { kind: "literal", value: 1000 },
           },
           actions: [{
-            kind: "emitCommand",
-            type: "approveExpense",
-            payload: {
-              expenseId: { $path: "expense.id" },
-              reason: "expense is below the approval threshold",
-            },
+            kind: "inferFact",
+            type: "expense-routing",
+            data: { expenseId: { $path: "expense.id" }, outcome: "approved", approverRole: "automatic", amount: { $path: "expense.amount" } },
           }],
         },
+        {
+          id: "auto-approve-routed-expense",
+          priority: 30,
+          when: [{ type: "expense-routing", binding: "route" }],
+          condition: {
+            kind: "compare", operator: "equals",
+            left: { kind: "path", binding: "route", path: "outcome" },
+            right: { kind: "literal", value: "approved" },
+          },
+          actions: [{ kind: "emitCommand", type: "approveExpense", payload: { expenseId: { $path: "route.expenseId" }, amount: { $path: "route.amount" }, reason: "below approval threshold" } }],
+        },
+        {
+          id: "request-routed-expense-approval",
+          priority: 20,
+          when: [{ type: "expense-routing", binding: "route" }],
+          condition: {
+            kind: "compare", operator: "equals",
+            left: { kind: "path", binding: "route", path: "outcome" },
+            right: { kind: "literal", value: "approval_required" },
+          },
+          actions: [{ kind: "emitCommand", type: "requestApproval", payload: { expenseId: { $path: "route.expenseId" }, approverRole: { $path: "route.approverRole" }, amount: { $path: "route.amount" } } }],
+        },
       ],
+      queries: [{
+        name: "expenseRouteById",
+        parameters: ["expenseId"],
+        when: [{ type: "expense-routing", binding: "route" }],
+        condition: {
+          kind: "compare", operator: "equals",
+          left: { kind: "path", binding: "route", path: "expenseId" },
+          right: { kind: "parameter", name: "expenseId" },
+        },
+      }],
     },
   },
   {
     key: "order-fulfillment",
     name: "Multi-factor order fulfillment",
-    description: "Join order, customer, inventory, and fraud facts to prioritize eligible shipments or create backorders.",
+    description: "Join order, customer, inventory, and fraud facts to infer priority-fulfillment readiness, dispatch eligible shipments, query conclusions, or create backorders.",
     definition: {
       id: "order-fulfillment",
       version: 1,
@@ -274,7 +327,7 @@ export const demoRulesets: DemoRuleset[] = [
             ],
           },
           actions: [{
-            kind: "assertFact",
+            kind: "inferFact",
             type: "priority-fulfillment-ready",
             data: {
               orderId: { $path: "order.id" },
@@ -335,6 +388,16 @@ export const demoRulesets: DemoRuleset[] = [
           }],
         },
       ],
+      queries: [{
+        name: "priorityFulfillmentByOrder",
+        parameters: ["orderId"],
+        when: [{ type: "priority-fulfillment-ready", binding: "fulfillment" }],
+        condition: {
+          kind: "compare", operator: "equals",
+          left: { kind: "path", binding: "fulfillment", path: "orderId" },
+          right: { kind: "parameter", name: "orderId" },
+        },
+      }],
     },
   },
   {

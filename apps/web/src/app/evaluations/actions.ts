@@ -19,9 +19,11 @@ export interface EvaluationResult {
     inputFactCount: number;
     derivedFactCount: number;
     retractedFactCount: number;
+    inferredFactCount: number;
   };
   trace: unknown[];
   error: unknown;
+  queryResults: unknown[];
 }
 
 export interface EvaluationState {
@@ -40,7 +42,7 @@ const evaluateMutation = `
   mutation EvaluateRuleset($input: EvaluateInput!) {
     evaluate(input: $input) {
       evaluationId rulesetId rulesetVersion strategy status terminationReason
-      facts commands metrics trace error
+      facts commands metrics trace error queryResults
     }
   }
 `;
@@ -71,14 +73,16 @@ export async function runEvaluation(
 ): Promise<EvaluationState> {
   const target = String(formData.get("target") ?? "");
   const factsText = String(formData.get("facts") ?? "");
+  const queriesText = String(formData.get("queries") ?? "[]");
 
-  if (factsText.length > 100_000) {
-    return { status: "error", message: "Facts must be smaller than 100 KB." };
+  if (factsText.length > 100_000 || queriesText.length > 50_000) {
+    return { status: "error", message: "Facts must be smaller than 100 KB and query requests smaller than 50 KB." };
   }
 
   let rulesetId: string;
   let versionId: string;
   let facts: unknown;
+  let queries: unknown;
   try {
     const parsedTarget = JSON.parse(target) as { rulesetId?: unknown; versionId?: unknown };
     if (
@@ -88,9 +92,10 @@ export async function runEvaluation(
     rulesetId = parsedTarget.rulesetId;
     versionId = parsedTarget.versionId;
     facts = JSON.parse(factsText);
-    if (!Array.isArray(facts)) throw new Error("Facts are not an array");
+    queries = JSON.parse(queriesText);
+    if (!Array.isArray(facts) || !Array.isArray(queries)) throw new Error("Facts and queries must be arrays");
   } catch {
-    return { status: "error", message: "Choose a ruleset version and enter facts as a valid JSON array." };
+    return { status: "error", message: "Choose a ruleset version and enter facts and query requests as valid JSON arrays." };
   }
 
   const { session } = await requireWebSession();
@@ -104,7 +109,7 @@ export async function runEvaluation(
     }
 
     const response = await requestGraphQL<{ evaluate: EvaluationResult }>(session, evaluateMutation, {
-      input: { rulesetId, versionId, facts, traceMode: "full" },
+      input: { rulesetId, versionId, facts, queries, traceMode: "full" },
     });
     return {
       status: "complete",

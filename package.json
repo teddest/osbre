@@ -23,6 +23,7 @@
     "db:generate": "pnpm --filter @osbre/api db:generate",
     "db:migrate": "pnpm --filter @osbre/api db:migrate",
     "seed:demo": "pnpm --filter @osbre/api seed:demo",
+    "seed:demo:reset-local": "pnpm --filter @osbre/api seed:demo:reset-local",
     "evaluations:prune": "pnpm --filter @osbre/api evaluations:prune",
     "db:studio": "pnpm --filter @osbre/api db:studio",
     "identity:up": "docker compose -f compose.yaml up -d keycloak redis",

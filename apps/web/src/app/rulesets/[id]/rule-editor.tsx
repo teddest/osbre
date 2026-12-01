@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectIcon, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { activateVersion, publishDraft, saveDraft, startDraft, type DraftSaveState } from "./actions";
-import { DraftTester } from "./draft-tester";
+import { AdvancedDraftTester, DraftTester } from "./draft-tester";
 import { DecisionTableEditor } from "./decision-table-editor";
 
 interface RuleDraft {
@@ -226,7 +226,7 @@ function RuleLogicTree({ rule, index }: { rule: unknown; index: number }) {
               const action = isRecord(actionValue) ? actionValue : {};
               const kind = typeof action.kind === "string" ? action.kind : "unknown";
               const actionType = typeof action.type === "string" ? action.type : typeof action.binding === "string" ? action.binding : "";
-              const dataKey = kind === "assertFact" ? "data" : "payload";
+              const dataKey = kind === "assertFact" || kind === "inferFact" ? "data" : "payload";
               const data = action[dataKey];
               return (
                 <li className="space-y-osbre-xs rounded-control border border-border bg-background p-osbre-sm" key={`${ruleId}-action-${actionIndex}`}>
@@ -236,7 +236,7 @@ function RuleLogicTree({ rule, index }: { rule: unknown; index: number }) {
                   </div>
                   {data !== undefined && (
                     <details className="rounded-control border border-border bg-secondary/40">
-                      <summary className="cursor-pointer px-osbre-sm py-osbre-xs text-osbre-small font-medium">{kind === "assertFact" ? "Derived fact data" : "Action payload"}</summary>
+                      <summary className="cursor-pointer px-osbre-sm py-osbre-xs text-osbre-small font-medium">{kind === "inferFact" ? "Inferred fact template" : kind === "assertFact" ? "Asserted fact data" : "Action payload"}</summary>
                       <pre className="overflow-x-auto border-t border-border p-osbre-sm font-mono text-osbre-small">{JSON.stringify(data, null, 2) ?? "null"}</pre>
                     </details>
                   )}
@@ -315,14 +315,23 @@ export function RuleEditor({
   const [rules, setRules] = useState<RuleDraft[]>(() =>
     (Array.isArray(parsed.rules) ? parsed.rules : []).map(makeRuleDraft),
   );
+  const [advancedText, setAdvancedText] = useState(() => JSON.stringify(parsed, null, 2));
+  const advancedDefinition = useMemo(() => {
+    try {
+      const value: unknown = JSON.parse(advancedText);
+      return isRecord(value) ? value as RuleSetDefinition : null;
+    } catch {
+      return null;
+    }
+  }, [advancedText]);
   const editable = status === "draft";
-  const allSupported = rules.every((rule) => rule.compatible);
+  const allSupported = rules.every((rule) => rule.compatible) && !Array.isArray(parsed.queries);
   const output = useMemo(
-    () => editable && allSupported ? buildDefinition(parsed, rules) : parsed,
-    [allSupported, editable, parsed, rules],
+    () => editable && allSupported ? buildDefinition(parsed, rules) : advancedDefinition ?? parsed,
+    [advancedDefinition, allSupported, editable, parsed, rules],
   );
   const [initialDefinition] = useState(() => JSON.stringify(output));
-  const isDirty = JSON.stringify(output) !== (state.savedDefinition ?? initialDefinition);
+  const isDirty = (!allSupported && advancedDefinition === null) || JSON.stringify(output) !== (state.savedDefinition ?? initialDefinition);
   const [reviewOpen, setReviewOpen] = useState(false);
   const reviewDialogRef = useRef<HTMLDialogElement>(null);
 
@@ -355,7 +364,7 @@ export function RuleEditor({
               {editable
                 ? allSupported
                   ? "Build each rule in plain language. Changes stay in this draft until it is published."
-                  : "This draft is not active. Its advanced rule tree is shown read-only here; use the API to edit it, then validate before publishing."
+                  : "This draft is not active. Edit its advanced JSON definition, including inference actions and named queries, then validate before publishing."
                 : "Published versions are read-only. Create a new draft to make changes."}
             </CardDescription>
           </div>
@@ -373,12 +382,24 @@ export function RuleEditor({
                     <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
                     <div className="space-y-osbre-xxs">
                       <p className="font-medium">This draft uses advanced rule logic.</p>
-                      <p className="text-muted-foreground">Joins, compound conditions, derived facts, and similar structures are shown below. Validate before publishing; use Review JSON or the API to edit this read-only view.</p>
+                      <p className="text-muted-foreground">Joins, compound conditions, inference actions, and named queries use the advanced JSON ruleset model. Edit the complete definition below and validate before saving or publishing.</p>
                     </div>
                   </div>
                   <div className="space-y-osbre-md">
                     {(Array.isArray(parsed.rules) ? parsed.rules : []).map((rule, index) => <RuleLogicTree index={index} key={`advanced-rule-${index}`} rule={rule} />)}
+                    {Array.isArray(parsed.queries) && parsed.queries.length > 0 && (
+                      <section className="space-y-osbre-xs rounded-card border border-border bg-background p-osbre-md">
+                        <h3 className="font-medium">Named read-only queries</h3>
+                        <p className="text-osbre-small text-muted-foreground">Queries run after inference reaches a fixed point. Their parameters and fact bindings are shown in the JSON definition.</p>
+                        <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-control bg-secondary/50 p-osbre-sm font-mono text-osbre-small">{JSON.stringify(parsed.queries, null, 2)}</pre>
+                      </section>
+                    )}
                   </div>
+                  <label className="grid gap-osbre-xxs text-osbre-body font-medium" htmlFor="advanced-ruleset-definition">
+                    Advanced JSON ruleset definition
+                    <textarea className="min-h-96 w-full resize-y rounded-control border border-input bg-background px-osbre-sm py-osbre-sm font-mono text-osbre-small outline-none focus-visible:ring-2 focus-visible:ring-ring" id="advanced-ruleset-definition" maxLength={500_000} name="definition" onChange={(event) => setAdvancedText(event.target.value)} spellCheck={false} value={advancedText} />
+                    <span className="text-osbre-small font-normal text-muted-foreground">Includes all rules, inference actions, query declarations, parameters, and metadata. Maximum 500 KB.</span>
+                  </label>
                 </div>
               )}
 
@@ -508,10 +529,13 @@ export function RuleEditor({
 
               {!allSupported && (
                 <div className="flex flex-wrap justify-end gap-osbre-sm">
-                  <input name="definition" type="hidden" value={JSON.stringify(output)} />
-                  <Button disabled={pending} name="intent" value="validate" type="submit" variant="outline">
+                  <Button disabled={pending || advancedDefinition === null} name="intent" value="validate" type="submit" variant="outline">
                     {pending ? <LoaderCircle aria-hidden="true" className="animate-spin" /> : <CircleCheck aria-hidden="true" />}
-                    Validate advanced rules
+                    Validate advanced definition
+                  </Button>
+                  <Button disabled={pending || advancedDefinition === null || !isDirty} name="intent" value="save" type="submit">
+                    {pending && <LoaderCircle aria-hidden="true" className="animate-spin" />}
+                    Save advanced draft
                   </Button>
                 </div>
               )}
@@ -564,11 +588,11 @@ export function RuleEditor({
         <>
           {allSupported && rules.length > 0 ? (
             <DraftTester definition={output} rules={rules} />
-          ) : (
+          ) : allSupported ? (
             <Card>
-              <CardHeader><CardTitle>{allSupported ? "Test this draft" : "Advanced draft preview"}</CardTitle><CardDescription>{allSupported ? "Add a rule before running a form-based preview." : "The visual sample tester supports simple rules only. Use the API preview or publish and activate this version to evaluate it in the workbench."}</CardDescription></CardHeader>
+              <CardHeader><CardTitle>Test this draft</CardTitle><CardDescription>Add a rule before running a form-based preview.</CardDescription></CardHeader>
             </Card>
-          )}
+          ) : <AdvancedDraftTester definition={output} />}
           <Card>
             <CardContent className="flex flex-wrap items-center justify-between gap-osbre-md py-osbre-lg">
               <div className="space-y-osbre-xxs">

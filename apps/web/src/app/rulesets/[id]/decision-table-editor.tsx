@@ -38,7 +38,7 @@ interface EditableTable {
 }
 
 const initialSaveState: DraftSaveState = { status: "idle", issues: [] };
-const initialPreviewState: DraftPreviewState = { status: "idle", commands: [], firedRuleCount: 0, limited: false };
+const initialPreviewState: DraftPreviewState = { status: "idle", commands: [], firedRuleCount: 0, limited: false, queryResults: [] };
 const fieldClass = "min-h-11 w-full rounded-control border border-input bg-background px-osbre-sm text-osbre-body font-normal outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 function isRecord(value: unknown): value is Record<string, unknown> {

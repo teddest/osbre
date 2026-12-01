@@ -46,7 +46,8 @@ pnpm test:integration    # API persistence tests (requires PostgreSQL)
 pnpm test:e2e            # local-stack browser smoke test (requires E2E_USERNAME/E2E_PASSWORD)
 pnpm db:up               # start PostgreSQL
 pnpm db:migrate           # apply API migrations
-pnpm seed:demo            # idempotently seed all demo rulesets
+pnpm seed:demo            # idempotently seed missing demo rulesets
+pnpm seed:demo:reset-local # destructively reset the local tenant's rules/evaluations, then reseed
 pnpm evaluations:prune    # delete evaluations past EVALUATION_RETENTION_DAYS
 pnpm db:studio            # open Drizzle Studio
 pnpm identity:up          # start local Keycloak
@@ -62,21 +63,21 @@ pnpm --filter @osbre/api build
 pnpm --filter @osbre/web build
 ```
 
-The Next.js UI supports authenticated ruleset browsing, version details, validation, draft creation, visual decision-table editing, JSON/CSV import/export and preview, and evaluation of active immutable versions with input facts, results, metrics, commands, and execution traces. Local development seeds active examples for:
+The Next.js UI supports authenticated ruleset browsing, version details, validation, draft creation, advanced JSON ruleset editing, visual decision-table editing, JSON/CSV import/export and preview, and evaluation of active immutable versions with input facts, inference provenance, named-query results, metrics, commands, and execution traces. Local development seeds active examples for:
 
-- **Customer loyalty pricing:** 15% off gold-tier orders and 8% off silver-tier orders.
-- **Order shipping:** free standard shipping for subtotals of 75 or more; otherwise a 7.95 shipping rate.
-- **Expense approvals:** auto-approve below 1,000; request manager approval from 1,000 to 4,999; route 5,000 or more to an executive.
-- **Multi-factor order fulfillment:** join order, customer, inventory, and fraud facts; derive priority fulfillment or create a backorder.
-- **Loan underwriting:** evaluate linked application, applicant, credit, identity, loan product, and fraud facts to approve, decline, or route a case for review. See the [valid and invalid input fixtures](examples/demo-rules/loan-underwriting/).
+- **Customer loyalty pricing:** infer tier-based discount entitlements, emit discount commands from those conclusions, and query entitlements by customer.
+- **Order shipping:** infer standard shipping quotes at the 75 threshold, emit rate commands, and query quotes by order.
+- **Expense approvals:** infer approval routes, auto-approve below 1,000, and route amounts from 1,000 to executives at 5,000+; query routes by expense.
+- **Multi-factor order fulfillment:** join order, customer, inventory, and fraud facts; infer priority fulfillment or create a backorder, and query ready orders.
+- **Loan underwriting:** evaluate linked application, applicant, credit, identity, loan product, and fraud facts; issue approve/decline/review outcomes and query decisions. See the [valid and invalid input fixtures](examples/demo-rules/loan-underwriting/).
 
-`pnpm seed:demo` safely adds any missing examples to an existing local database. Valid and invalid fact fixtures for each seed are in [`examples/demo-rules`](examples/demo-rules). OIDC authentication, operation-level permissions, and tenant isolation are enforced. Tenant identity comes from the required configured claim in the verified access token; all ruleset, version, evaluation, and audit persistence operations are tenant-scoped. Existing data is migrated into the `local` tenant. Operators must provision each production tenant in the database and ensure the identity provider issues the matching tenant claim only to its members. Permissions are currently shared within a tenant (there is no per-user ownership). Audit events and evaluation records include actor attribution, and evaluation data is key-redacted before response and persistence. Before deployment, review deployment configuration and set domain-specific `EVALUATION_REDACT_KEYS`.
+`pnpm seed:demo` safely adds any missing examples to an existing local database. Valid and invalid fact fixtures for each seed are in [`examples/demo-rules`](examples/demo-rules). A standalone [inference and query example](examples/inference-and-query) demonstrates chained conclusions, support retraction, and a parameterized query. `pnpm seed:demo:reset-local` removes all rulesets and linked evaluation records for tenant `local`, preserves audit events, then reseeds the demos; this destructive reset requires explicit use. OIDC authentication, operation-level permissions, and tenant isolation are enforced. Tenant identity comes from the required configured claim in the verified access token; all ruleset, version, evaluation, and audit persistence operations are tenant-scoped. Existing data is migrated into the `local` tenant. Operators must provision each production tenant in the database and ensure the identity provider issues the matching tenant claim only to its members. Permissions are currently shared within a tenant (there is no per-user ownership). Audit events and evaluation records include actor attribution, and evaluation data is key-redacted before response and persistence. Before deployment, review deployment configuration and set domain-specific `EVALUATION_REDACT_KEYS`.
 
 ## API
 
 The API implementation, tests, migrations, and GraphQL examples live in [`apps/api`](apps/api/README.md). It provides a pure TypeScript reference evaluator, lifecycle and evaluation services, PostgreSQL persistence, GraphQL operations, and operational health probes.
 
-`pnpm test` runs the API's 100% pure-core coverage check and unit tests without requiring PostgreSQL. Run `pnpm test:integration` with PostgreSQL running to verify lifecycle transactions, audit behavior, and persistence of evaluation results and traces.
+`pnpm test` runs the API's pure-core coverage check (100% lines, statements, and functions; at least 95% branches) and unit tests without requiring PostgreSQL. Run `pnpm test:integration` with PostgreSQL running to verify lifecycle transactions, audit behavior, and persistence of evaluation results and traces.
 
 For a browser-level evaluation smoke test, install Playwright's Chromium once with `pnpm --filter @osbre/web exec playwright install chromium`, then set `E2E_USERNAME` and `E2E_PASSWORD` to a local Keycloak test account and run `pnpm test:e2e`. The runner starts PostgreSQL, Redis, and Keycloak, applies migrations, seeds demo rules, and starts the API/web apps as needed. It signs in through the local `osbre` realm, evaluates both loan-underwriting fixtures, and reads the saved evaluation records back through the authenticated GraphQL BFF. The local Keycloak `admin` / `admin` account is development-only; never use these credentials outside local development. Containers are left running after the tests, matching `pnpm dev` behavior. If an existing Keycloak container predates the current realm fixture and the test account is missing, recreate the disposable identity container with `docker compose rm -sf keycloak && pnpm identity:up`; this resets local Keycloak users and realm data but leaves PostgreSQL data intact.
 

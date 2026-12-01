@@ -16,7 +16,7 @@ interface RuleDraft {
   valueType: "text" | "number" | "boolean";
 }
 
-const initialState: DraftPreviewState = { status: "idle", commands: [], firedRuleCount: 0, limited: false };
+const initialState: DraftPreviewState = { status: "idle", commands: [], firedRuleCount: 0, limited: false, queryResults: [] };
 const fieldClass = "min-h-11 w-full rounded-control border border-input bg-background px-osbre-sm text-osbre-body font-normal outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -55,12 +55,47 @@ function describeValue(value: unknown): string {
   return String(value);
 }
 
+export function AdvancedDraftTester({ definition }: { definition: unknown }) {
+  const [state, formAction, pending] = useActionState(previewDraft, initialState);
+  const [factsText, setFactsText] = useState('[{"id":"sample-1","type":"customer","data":{}}]');
+  const [queriesText, setQueriesText] = useState("[]");
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Preview advanced rules</CardTitle>
+        <CardDescription>Provide sample facts and optional named-query requests. Inference runs before requested queries; this preview is read-only.</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-osbre-md">
+        <form action={formAction} className="space-y-osbre-md">
+          <label className="grid gap-osbre-xxs text-osbre-body font-medium" htmlFor="advanced-preview-facts">Sample facts <span className="font-normal text-muted-foreground">JSON array</span>
+            <textarea className="min-h-48 w-full resize-y rounded-control border border-input bg-background px-osbre-sm py-osbre-sm font-mono text-osbre-small outline-none focus-visible:ring-2 focus-visible:ring-ring" id="advanced-preview-facts" maxLength={100_000} name="facts" onChange={(event) => setFactsText(event.target.value)} spellCheck={false} value={factsText} />
+          </label>
+          <label className="grid gap-osbre-xxs text-osbre-body font-medium" htmlFor="advanced-preview-queries">Requested queries <span className="font-normal text-muted-foreground">optional JSON array</span>
+            <textarea className="min-h-20 w-full resize-y rounded-control border border-input bg-background px-osbre-sm py-osbre-sm font-mono text-osbre-small outline-none focus-visible:ring-2 focus-visible:ring-ring" id="advanced-preview-queries" maxLength={50_000} name="queries" onChange={(event) => setQueriesText(event.target.value)} spellCheck={false} value={queriesText} />
+          </label>
+          <input name="definition" type="hidden" value={JSON.stringify(definition)} />
+          <Button disabled={pending} type="submit">{pending ? <LoaderCircle aria-hidden="true" className="animate-spin" /> : <Play aria-hidden="true" />} Preview advanced definition</Button>
+        </form>
+        {state.status === "error" && <p aria-live="polite" className="rounded-control border border-osbre-error/30 bg-osbre-error/5 p-osbre-md text-osbre-body" role="alert">{state.message}</p>}
+        {state.status === "complete" && (
+          <div aria-live="polite" className="space-y-osbre-sm rounded-control border border-border bg-secondary/50 p-osbre-md">
+            <div className="flex flex-wrap items-center gap-osbre-xs"><Badge variant={state.limited ? "outline" : "info"}>{state.limited ? "limited" : "complete"}</Badge><p className="font-medium">{state.message}</p></div>
+            <h3 className="text-osbre-small font-semibold">Commands and query results</h3>
+            <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-control border border-border bg-background p-osbre-sm font-mono text-osbre-small">{JSON.stringify({ commands: state.commands, queryResults: state.queryResults }, null, 2)}</pre>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 export function DraftTester({ definition, rules }: { definition: unknown; rules: RuleDraft[] }) {
   const [state, formAction, pending] = useActionState(previewDraft, initialState);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const currentIndex = Math.min(selectedIndex, rules.length - 1);
   const selectedRule = rules[currentIndex] ?? rules[0]!;
   const [sample, setSample] = useState({ index: 0, value: rules[0]!.value });
+  const [queriesText, setQueriesText] = useState("[]");
   const sampleValue = sample.index === currentIndex ? sample.value : selectedRule.value;
 
   const facts = createFacts(selectedRule, sampleValue);
@@ -112,6 +147,10 @@ export function DraftTester({ definition, rules }: { definition: unknown; rules:
               </label>
             )}
           </div>
+          <label className="grid gap-osbre-xxs text-osbre-small font-medium md:col-span-full" htmlFor="draft-query-requests">
+            Requested queries <span className="font-normal text-muted-foreground">optional JSON array</span>
+            <textarea className="min-h-20 w-full resize-y rounded-control border border-input bg-background px-osbre-sm py-osbre-sm font-mono text-osbre-small outline-none focus-visible:ring-2 focus-visible:ring-ring" id="draft-query-requests" maxLength={50_000} name="queries" onChange={(event) => setQueriesText(event.target.value)} spellCheck={false} value={queriesText} />
+          </label>
           <input name="definition" type="hidden" value={JSON.stringify(definition)} />
           <input name="facts" type="hidden" value={JSON.stringify(facts)} />
           <Button disabled={pending || facts.length === 0} type="submit">
@@ -136,6 +175,12 @@ export function DraftTester({ definition, rules }: { definition: unknown; rules:
               <p className="font-medium">{state.message}</p>
               <Badge variant="outline">{state.firedRuleCount} rule{state.firedRuleCount === 1 ? "" : "s"} matched</Badge>
             </div>
+            {state.queryResults.length > 0 && (
+              <section className="space-y-osbre-xs">
+                <h3 className="text-osbre-small font-semibold">Query results</h3>
+                <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-control border border-border bg-background p-osbre-sm font-mono text-osbre-small">{JSON.stringify(state.queryResults, null, 2)}</pre>
+              </section>
+            )}
             {state.commands.length > 0 ? (
               <ul className="space-y-osbre-xs">
                 {state.commands.map((command, index) => (

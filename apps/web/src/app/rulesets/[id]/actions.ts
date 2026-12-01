@@ -18,6 +18,7 @@ export interface DraftPreviewState {
   commands: Array<{ type: string; payload: unknown; ruleId: string }>;
   firedRuleCount: number;
   limited: boolean;
+  queryResults: unknown[];
 }
 
 export interface DefinitionValidationResult {
@@ -39,9 +40,9 @@ const createDraftMutation = `
 `;
 
 const previewMutation = `
-  mutation PreviewRuleset($definition: JSON!, $facts: JSON!, $traceMode: String) {
-    previewRuleset(definition: $definition, facts: $facts, traceMode: $traceMode) {
-      status terminationReason commands metrics
+  mutation PreviewRuleset($definition: JSON!, $facts: JSON!, $traceMode: String, $queries: [QueryRequestInput!]) {
+    previewRuleset(definition: $definition, facts: $facts, traceMode: $traceMode, queries: $queries) {
+      status terminationReason commands metrics queryResults
     }
   }
 `;
@@ -88,12 +89,19 @@ export async function previewDraft(
 ): Promise<DraftPreviewState> {
   let definition: unknown;
   let facts: unknown;
+  let queries: unknown;
+  const factsText = String(formData.get("facts") ?? "");
+  const queriesText = String(formData.get("queries") ?? "[]");
+  if (factsText.length > 100_000 || queriesText.length > 50_000) {
+    return { status: "error", message: "Sample facts are limited to 100 KB and query requests to 50 KB.", commands: [], firedRuleCount: 0, limited: false, queryResults: [] };
+  }
   try {
     definition = JSON.parse(String(formData.get("definition") ?? ""));
-    facts = JSON.parse(String(formData.get("facts") ?? ""));
-    if (!Array.isArray(facts)) throw new Error("Facts must be a list.");
+    facts = JSON.parse(factsText);
+    queries = JSON.parse(queriesText);
+    if (!Array.isArray(facts) || !Array.isArray(queries)) throw new Error("Facts and queries must be lists.");
   } catch {
-    return { status: "error", message: "The sample details could not be read. Check the values and try again.", commands: [], firedRuleCount: 0, limited: false };
+    return { status: "error", message: "The sample details could not be read. Check the values and try again.", commands: [], firedRuleCount: 0, limited: false, queryResults: [] };
   }
 
   const { session } = await requireWebSession();
@@ -104,8 +112,9 @@ export async function previewDraft(
         terminationReason: string;
         commands: Array<{ type: string; payload: unknown; ruleId: string }>;
         metrics: { firedRuleCount: number };
+        queryResults: unknown[];
       };
-    }>(session, previewMutation, { definition, facts, traceMode: "summary" });
+    }>(session, previewMutation, { definition, facts, traceMode: "summary", queries });
     return {
       status: "complete",
       message: response.previewRuleset.status === "limited"
@@ -114,6 +123,7 @@ export async function previewDraft(
       commands: response.previewRuleset.commands,
       firedRuleCount: response.previewRuleset.metrics.firedRuleCount,
       limited: response.previewRuleset.status === "limited",
+      queryResults: response.previewRuleset.queryResults,
     };
   } catch (error) {
     return {
@@ -126,6 +136,7 @@ export async function previewDraft(
       commands: [],
       firedRuleCount: 0,
       limited: false,
+      queryResults: [],
     };
   }
 }

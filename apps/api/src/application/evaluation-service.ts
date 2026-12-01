@@ -3,11 +3,14 @@ import {
   evaluate as evaluateReference,
   RuleValidationError,
   DecisionTableValidationError,
+  EvaluationRuntimeError,
+  QueryValidationError,
   toExecutableRuleSet,
   type EvaluationLimits,
   type EvaluationResult,
   type Fact,
   type JsonValue,
+  type QueryRequest,
   type TraceMode,
 } from "../core/index.js";
 import { ApplicationError } from "./errors.js";
@@ -22,6 +25,7 @@ export interface EvaluateInput {
   facts: Fact[];
   traceMode?: TraceMode;
   limits?: Partial<EvaluationLimits>;
+  queries?: QueryRequest[];
   actor?: AuditActor;
 }
 
@@ -51,13 +55,14 @@ export class EvaluationService {
         facts: input.facts,
         traceMode: input.traceMode,
         limits: input.limits,
+        queries: input.queries,
       });
       const safeResult = redactEvaluationData(result as unknown as JsonValue, this.redactedKeys) as unknown as EvaluationResult;
       await this.evaluations.completeEvaluation(input.tenantId, evaluationId, safeResult);
       return safeResult;
     } catch (error) {
       await this.evaluations.failEvaluation(input.tenantId, evaluationId, {
-        code: error instanceof RuleValidationError || error instanceof DecisionTableValidationError ? error.code : "EVALUATION_FAILED",
+        code: error instanceof RuleValidationError || error instanceof DecisionTableValidationError || error instanceof EvaluationRuntimeError || error instanceof QueryValidationError ? error.code : "EVALUATION_FAILED",
         message: "Evaluation failed; details are omitted to protect input data.",
       });
       throw error;
@@ -69,6 +74,7 @@ export class EvaluationService {
     facts: Fact[];
     traceMode?: TraceMode;
     limits?: Partial<EvaluationLimits>;
+    queries?: QueryRequest[];
   }): EvaluationResult {
     const result = evaluateReference({
       evaluationId: `preview-${randomUUID()}`,
@@ -76,6 +82,7 @@ export class EvaluationService {
       facts: input.facts,
       traceMode: input.traceMode,
       limits: input.limits,
+      queries: input.queries,
     });
     return redactEvaluationData(result as unknown as JsonValue, this.redactedKeys) as unknown as EvaluationResult;
   }

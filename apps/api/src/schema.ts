@@ -3,7 +3,7 @@ import type { MercuriusContext } from "mercurius";
 import { EvaluationService } from "./application/evaluation-service.js";
 import { ApplicationError } from "./application/errors.js";
 import { RulesetService } from "./application/ruleset-service.js";
-import { DecisionTableValidationError, RuleValidationError } from "./core/index.js";
+import { DecisionTableValidationError, EvaluationRuntimeError, QueryValidationError, RuleValidationError } from "./core/index.js";
 import type { EvaluationLimits, Fact, JsonValue, TraceMode } from "./core/index.js";
 import type { Principal } from "./auth/oidc.js";
 import type { AuditActor } from "./application/ports.js";
@@ -107,6 +107,7 @@ type EvaluationResult {
   metrics: JSON!
   trace: JSON!
   error: JSON
+  queryResults: JSON!
 }
 
 type EvaluationRecord {
@@ -126,6 +127,12 @@ input CreateRulesetInput {
 input EvaluationLimitsInput {
   maxFirings: Int
   maxDerivedFacts: Int
+  maxQueryRows: Int
+}
+
+input QueryRequestInput {
+  name: String!
+  parameters: JSON
 }
 
 input EvaluateInput {
@@ -135,6 +142,7 @@ input EvaluateInput {
   facts: JSON!
   traceMode: String
   limits: EvaluationLimitsInput
+  queries: [QueryRequestInput!]
 }
 
 type Query {
@@ -152,7 +160,7 @@ type Mutation {
   validateRuleset(definition: JSON!): ValidationResult!
   publishRulesetVersion(versionId: ID!): RulesetVersion!
   activateRulesetVersion(versionId: ID!): RulesetVersion!
-  previewRuleset(definition: JSON!, facts: JSON!, traceMode: String): EvaluationResult!
+  previewRuleset(definition: JSON!, facts: JSON!, traceMode: String, limits: EvaluationLimitsInput, queries: [QueryRequestInput!]): EvaluationResult!
   evaluate(input: EvaluateInput!): EvaluationResult!
 }
 `;
@@ -160,6 +168,9 @@ type Mutation {
 function toGraphQLError(error: unknown): GraphQLError {
   if (error instanceof RuleValidationError || error instanceof DecisionTableValidationError) {
     return new GraphQLError(error.message, { extensions: { code: error.code, issues: error.issues } });
+  }
+  if (error instanceof QueryValidationError || error instanceof EvaluationRuntimeError) {
+    return new GraphQLError(error.message, { extensions: { code: error.code } });
   }
   if (error instanceof ApplicationError) {
     return new GraphQLError(error.message, { extensions: { code: error.code } });
@@ -207,19 +218,23 @@ function requireServices(services: ApiServices | undefined): ApiServices {
   return services;
 }
 
-function asLimits(value: { maxFirings?: number | null; maxDerivedFacts?: number | null } | null | undefined): Partial<EvaluationLimits> | undefined {
+function asLimits(value: { maxFirings?: number | null; maxDerivedFacts?: number | null; maxQueryRows?: number | null } | null | undefined): Partial<EvaluationLimits> | undefined {
   if (value === null || value === undefined) {
     return undefined;
   }
   return {
     ...(value.maxFirings === null || value.maxFirings === undefined ? {} : { maxFirings: value.maxFirings }),
     ...(value.maxDerivedFacts === null || value.maxDerivedFacts === undefined ? {} : { maxDerivedFacts: value.maxDerivedFacts }),
+    ...(value.maxQueryRows === null || value.maxQueryRows === undefined ? {} : { maxQueryRows: value.maxQueryRows }),
   };
 }
 
 export function createResolvers(services?: ApiServices) {
   return {
     JSON: jsonScalar,
+    EvaluationResult: {
+      queryResults: (parent: { queryResults?: unknown[] }) => parent.queryResults ?? [],
+    },
     Ruleset: {
       createdAt: (parent: { createdAt: Date | string }) => parent.createdAt instanceof Date
         ? parent.createdAt.toISOString()
@@ -318,7 +333,7 @@ export function createResolvers(services?: ApiServices) {
           throw toGraphQLError(error);
         }
       },
-      previewRuleset: async (_parent: unknown, args: { definition: unknown; facts: unknown; traceMode?: string | null }, context: AuthContext) => {
+      previewRuleset: async (_parent: unknown, args: { definition: unknown; facts: unknown; traceMode?: string | null; limits?: { maxFirings?: number | null; maxDerivedFacts?: number | null; maxQueryRows?: number | null } | null; queries?: Array<{ name: string; parameters?: Record<string, JsonValue> | null }> | null }, context: AuthContext) => {
         requirePermission(context, "rulesets:write");
         try {
           if (!Array.isArray(args.facts)) {
@@ -328,6 +343,8 @@ export function createResolvers(services?: ApiServices) {
             definition: args.definition,
             facts: args.facts as Fact[],
             traceMode: (args.traceMode ?? undefined) as TraceMode | undefined,
+            limits: asLimits(args.limits),
+            queries: args.queries?.map((query) => ({ name: query.name, parameters: query.parameters ?? undefined })),
           });
         } catch (error) {
           throw toGraphQLError(error);
@@ -339,7 +356,8 @@ export function createResolvers(services?: ApiServices) {
         evaluationId?: string | null;
         facts: unknown;
         traceMode?: string | null;
-        limits?: { maxFirings?: number | null; maxDerivedFacts?: number | null } | null;
+        limits?: { maxFirings?: number | null; maxDerivedFacts?: number | null; maxQueryRows?: number | null } | null;
+        queries?: Array<{ name: string; parameters?: Record<string, JsonValue> | null }> | null;
       } }, context: AuthContext) => {
         requirePermission(context, "evaluations:run");
         try {
@@ -354,6 +372,7 @@ export function createResolvers(services?: ApiServices) {
             facts: args.input.facts as Fact[],
             traceMode: (args.input.traceMode ?? undefined) as TraceMode | undefined,
             limits: asLimits(args.input.limits),
+            queries: args.input.queries?.map((query) => ({ name: query.name, parameters: query.parameters ?? undefined })),
             actor: auditActor(context),
           });
         } catch (error) {
