@@ -1,0 +1,42 @@
+[
+  {
+    "id": "professional-42",
+    "type": "healthcare-professional",
+    "data": {
+      "id": "professional-42",
+      "identityStatus": "verified",
+      "specialty": "cardiology",
+      "preferredChannel": "email"
+    }
+  },
+  {
+    "id": "permission-42-email",
+    "type": "communication-permission",
+    "data": {
+      "professionalId": "professional-42",
+      "channel": "email",
+      "status": "active",
+      "purpose": "professional_education"
+    }
+  },
+  {
+    "id": "content-cardio-01",
+    "type": "education-content",
+    "data": {
+      "id": "content-cardio-01",
+      "specialty": "cardiology",
+      "status": "approved",
+      "purpose": "professional_education",
+      "campaignId": "campaign-cardio-2026"
+    }
+  },
+  {
+    "id": "suppression-42-campaign-cardio-2026",
+    "type": "communication-suppression",
+    "data": {
+      "professionalId": "professional-42",
+      "channel": "email",
+      "campaignId": "campaign-cardio-2026"
+    }
+  }
+]

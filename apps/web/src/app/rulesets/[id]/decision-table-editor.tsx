@@ -24,8 +24,8 @@ const comparisonOperators = [
 
 type ComparisonOperator = typeof comparisonOperators[number];
 type Cell = unknown | { kind: "any" };
-interface Column { id: string; path: string; operator: ComparisonOperator }
-interface EditableRow { id: string; cellTexts: string[]; commandType: string; payloadText: string }
+interface Column { editorKey: string; id: string; path: string; operator: ComparisonOperator }
+interface EditableRow { editorKey: string; id: string; cellTexts: string[]; commandType: string; payloadText: string }
 interface EditableTable {
   metadata: Record<string, unknown>;
   id: string;
@@ -89,6 +89,7 @@ function toEditableTable(definition: unknown): EditableTable {
       const item = isRecord(column) ? column : {};
       const operator = comparisonOperators.includes(item.operator as ComparisonOperator) ? item.operator as ComparisonOperator : "equals";
       return {
+        editorKey: `column-${index}`,
         id: typeof item.id === "string" ? item.id : `input-${index + 1}`,
         path: typeof item.path === "string" ? item.path : "",
         operator,
@@ -101,6 +102,7 @@ function toEditableTable(definition: unknown): EditableTable {
       const cells = Array.isArray(item.cells) ? item.cells : [];
       const payload = isRecord(item.payload) ? item.payload : {};
       return {
+        editorKey: `row-${index}`,
         id: typeof item.id === "string" ? item.id : `row-${index + 1}`,
         cellTexts: columns.map((_, columnIndex) => cellToText(cells[columnIndex])),
         commandType: typeof item.commandType === "string" ? item.commandType : "",
@@ -130,7 +132,7 @@ function buildDefinition(table: EditableTable): Record<string, unknown> {
     hitPolicy: table.hitPolicy,
     factType: table.factType,
     binding: table.binding,
-    columns: table.columns,
+    columns: table.columns.map((column) => ({ id: column.id, path: column.path, operator: column.operator })),
     rows: table.rows.map((row) => ({
       id: row.id,
       cells: row.cellTexts.map(textToCell),
@@ -192,6 +194,8 @@ export function DecisionTableEditor({
   const [saveState, formAction, savePending] = useActionState(saveDraft.bind(null, rulesetId, versionId), initialSaveState);
   const [previewState, previewAction, previewPending] = useActionState(previewDraft, initialPreviewState);
   const [table, setTable] = useState<EditableTable>(() => toEditableTable(definition));
+  const nextColumnEditorKey = useRef(table.columns.length);
+  const nextRowEditorKey = useRef(table.rows.length);
   const [factsText, setFactsText] = useState(() => makeInitialFacts(toEditableTable(definition)));
   const [factsEdited, setFactsEdited] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
@@ -273,6 +277,8 @@ export function DecisionTableEditor({
             return;
           }
           const importedTable = toEditableTable(candidate);
+          nextColumnEditorKey.current = Math.max(nextColumnEditorKey.current, importedTable.columns.length);
+          nextRowEditorKey.current = Math.max(nextRowEditorKey.current, importedTable.rows.length);
           setTable(importedTable);
           setFactsEdited(false);
           setFactsText(makeInitialFacts(importedTable));
@@ -307,11 +313,12 @@ export function DecisionTableEditor({
   }
 
   function addColumn() {
+    const editorKey = `column-${nextColumnEditorKey.current++}`;
     setTable((current) => {
       const index = current.columns.length + 1;
       return {
         ...current,
-        columns: [...current.columns, { id: `input-${index}`, path: "", operator: "equals" }],
+        columns: [...current.columns, { editorKey, id: `input-${index}`, path: "", operator: "equals" }],
         rows: current.rows.map((row) => ({ ...row, cellTexts: [...row.cellTexts, "*"] })),
       };
     });
@@ -326,9 +333,11 @@ export function DecisionTableEditor({
   }
 
   function addRow() {
+    const editorKey = `row-${nextRowEditorKey.current++}`;
     setTable((current) => ({
       ...current,
       rows: [...current.rows, {
+        editorKey,
         id: `row-${current.rows.length + 1}`,
         cellTexts: current.columns.map(() => "*"),
         commandType: "",
@@ -450,7 +459,7 @@ export function DecisionTableEditor({
               {table.columns.length > 0 ? (
                 <div className="space-y-osbre-sm">
                   {table.columns.map((column, index) => (
-                    <div className="grid gap-osbre-sm rounded-card border border-border bg-background p-osbre-md md:grid-cols-[0.8fr_1.2fr_1fr_auto]" key={`${column.id}-${index}`}>
+                    <div className="grid gap-osbre-sm rounded-card border border-border bg-background p-osbre-md md:grid-cols-[0.8fr_1.2fr_1fr_auto]" key={column.editorKey}>
                       <label className="grid gap-osbre-xxs text-osbre-small font-medium">
                         Column id
                         <input className={fieldClass} onChange={(event) => updateColumn(index, { id: event.target.value })} required value={column.id} />
@@ -495,18 +504,18 @@ export function DecisionTableEditor({
                     <thead className="bg-secondary/60 text-muted-foreground">
                       <tr>
                         <th className="p-osbre-sm font-medium">Row id</th>
-                        {table.columns.map((column, index) => <th className="p-osbre-sm font-medium" key={`${column.id}-${index}`}>{column.path || column.id}</th>)}
+                        {table.columns.map((column) => <th className="p-osbre-sm font-medium" key={column.editorKey}>{column.path || column.id}</th>)}
                         <th className="p-osbre-sm font-medium">Command type</th>
                         <th className="p-osbre-sm font-medium">Payload JSON</th>
-                        <th className="p-osbre-sm font-medium"><span className="sr-only">Actions</span></th>
+                        <th aria-label="Row actions" className="p-osbre-sm font-medium" scope="col">Actions</th>
                       </tr>
                     </thead>
                     <tbody>
                       {table.rows.map((row, rowIndex) => (
-                        <tr className="border-t border-border align-top" key={`${row.id}-${rowIndex}`}>
+                        <tr className="border-t border-border align-top" key={row.editorKey}>
                           <td className="min-w-40 p-osbre-sm"><input aria-label={`Row ${rowIndex + 1} id`} className={fieldClass} onChange={(event) => updateRow(rowIndex, { id: event.target.value })} required value={row.id} /></td>
                           {table.columns.map((column, columnIndex) => (
-                            <td className="min-w-40 p-osbre-sm" key={`${column.id}-${columnIndex}`}>
+                            <td className="min-w-40 p-osbre-sm" key={column.editorKey}>
                               <input
                                 aria-label={`Row ${rowIndex + 1}, ${column.path || column.id}`}
                                 className={fieldClass}

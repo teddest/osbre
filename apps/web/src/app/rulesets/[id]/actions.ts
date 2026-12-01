@@ -27,6 +27,11 @@ export interface DefinitionValidationResult {
   message?: string;
 }
 
+export interface DeleteRulesetState {
+  status: "idle" | "error";
+  message?: string;
+}
+
 const validateMutation = `
   mutation ValidateRuleset($definition: JSON!) {
     validateRuleset(definition: $definition) { valid issues { path code message } }
@@ -50,6 +55,12 @@ const previewMutation = `
 const updateMutation = `
   mutation UpdateDraft($versionId: ID!, $definition: JSON!) {
     updateDraftRulesetVersion(versionId: $versionId, definition: $definition) { id version status }
+  }
+`;
+
+const deleteRulesetMutation = `
+  mutation DeleteRuleset($rulesetId: ID!) {
+    deleteRuleset(rulesetId: $rulesetId)
   }
 `;
 
@@ -139,6 +150,31 @@ export async function previewDraft(
       queryResults: [],
     };
   }
+}
+
+export async function deleteRuleset(
+  rulesetId: string,
+  _previousState: DeleteRulesetState,
+  formData: FormData,
+): Promise<DeleteRulesetState> {
+  if (String(formData.get("confirmation") ?? "") !== "delete") {
+    return { status: "error", message: "Confirm deletion before continuing." };
+  }
+
+  const { session } = await requireWebSession();
+  try {
+    await requestGraphQL<{ deleteRuleset: boolean }>(session, deleteRulesetMutation, { rulesetId });
+  } catch (error) {
+    if (error instanceof GraphQLRequestError) {
+      if (error.code === "FORBIDDEN") return { status: "error", message: "You do not have permission to delete rulesets." };
+      if (error.code === "RULESET_HAS_EVALUATIONS") return { status: "error", message: "This ruleset has saved evaluations, so it was kept to preserve their history." };
+      if (error.code === "RULESET_NOT_FOUND") return { status: "error", message: "This ruleset was already deleted or is no longer available." };
+    }
+    return { status: "error", message: "Could not delete this ruleset. Check your connection and try again." };
+  }
+
+  revalidatePath("/rulesets");
+  redirect("/rulesets?deleted=1");
 }
 
 export async function publishDraft(rulesetId: string, versionId: string, _formData: FormData): Promise<never> {

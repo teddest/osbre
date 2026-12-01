@@ -112,6 +112,46 @@ test("GraphQL exposes ruleset lifecycle and evaluation operations through servic
   }
 });
 
+test("GraphQL requires ruleset write permission and passes actor when deleting rulesets", async () => {
+  let deleteInput: { tenantId?: string; rulesetId?: string; actor?: unknown } = {};
+  const base = services();
+  const app = await buildApp({
+    logger: false,
+    ...authOptions(),
+    services: services({
+      rulesets: {
+        ...base.rulesets,
+        deleteRuleset: async (tenantId: string, rulesetId: string, actor: unknown) => {
+          deleteInput = { tenantId, rulesetId, actor };
+        },
+      } as ApiServices["rulesets"],
+    }),
+  });
+  const readOnlyApp = await buildApp({ logger: false, services: services(), ...authOptions(["rulesets:read"]) });
+
+  try {
+    const deleted = await app.inject({
+      method: "POST", url: "/graphql", headers: { authorization: "Bearer valid-test-token" },
+      payload: { query: 'mutation { deleteRuleset(rulesetId: "ruleset-1") }' },
+    });
+    assert.deepEqual(deleted.json().data, { deleteRuleset: true });
+    assert.deepEqual(deleteInput, {
+      tenantId: "tenant-a",
+      rulesetId: "ruleset-1",
+      actor: { issuer: "https://issuer.example", subject: "test-user" },
+    });
+
+    const forbidden = await readOnlyApp.inject({
+      method: "POST", url: "/graphql", headers: { authorization: "Bearer valid-test-token" },
+      payload: { query: 'mutation { deleteRuleset(rulesetId: "ruleset-1") }' },
+    });
+    assert.equal(forbidden.json().errors[0].extensions.code, "FORBIDDEN");
+  } finally {
+    await app.close();
+    await readOnlyApp.close();
+  }
+});
+
 test("GraphQL passes authenticated identity to ruleset and evaluation services", async () => {
   let rulesetActor: unknown;
   let evaluationActor: unknown;

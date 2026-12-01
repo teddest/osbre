@@ -9,6 +9,7 @@ import { requireWebSession } from "@/lib/auth/dal";
 import { requestGraphQL } from "@/lib/api/graphql";
 import { RuleEditor } from "./rule-editor";
 import { DecisionTableExportButtons } from "./decision-table-export";
+import { DeleteRulesetButton } from "./delete-ruleset-button";
 
 interface RulesetVersion {
   id: string;
@@ -92,9 +93,12 @@ export default async function RulesetDetailsPage({
                   <p className="font-mono text-osbre-small text-muted-foreground">{ruleset.key}</p>
                   {ruleset.description && <p className="max-w-3xl text-osbre-body text-muted-foreground">{ruleset.description}</p>}
                 </div>
-                <Link className={buttonVariants({ variant: "outline" })} href="/rulesets">
-                  Ruleset library <ArrowRight aria-hidden="true" />
-                </Link>
+                <div className="flex flex-wrap items-center gap-osbre-sm">
+                  <DeleteRulesetButton rulesetId={ruleset.id} rulesetName={ruleset.name} />
+                  <Link className={buttonVariants({ variant: "outline" })} href="/rulesets">
+                    Ruleset library <ArrowRight aria-hidden="true" />
+                  </Link>
+                </div>
               </div>
             </section>
 

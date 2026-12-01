@@ -46,12 +46,14 @@ pnpm test:integration
 The initial schema includes rulesets, immutable ruleset versions, evaluation records, and
 audit events. The API's readiness probe checks PostgreSQL with `SELECT 1`. `seed:demo` idempotently
 adds active examples for customer loyalty pricing, shipping eligibility, expense approvals,
-multi-factor order fulfillment, and loan underwriting. These examples use grounded inference,
-chained actions, and parameterized queries. `pnpm dev` runs the non-destructive seed after
+multi-factor order fulfillment, loan underwriting, customer eligibility inference/query, an
+HCP education omnichannel recommendation, and two native decision tables for shipping rates
+and expense routing. Rule-AST examples use grounded
+inference, chained actions, and parameterized queries. `pnpm dev` runs the non-destructive seed after
 migrations. The explicit `seed:demo:reset-local` command removes every ruleset and linked
 evaluation for tenant `local`, preserves audit records, then reseeds; use only when that
 local tenant data can be discarded. Valid and invalid fact fixtures are documented under
-[`../../examples/demo-rules`](../../examples/demo-rules).
+[`../../examples/demo-rules`](../../examples/demo-rules), [`../../examples/decision-tables`](../../examples/decision-tables), and [`../../examples/hcp-education-omnichannel`](../../examples/hcp-education-omnichannel).
 
 ## Core evaluator
 

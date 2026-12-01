@@ -1,0 +1,143 @@
+{
+  "id": "hcp-education-omnichannel",
+  "version": 1,
+  "operatorVersion": "v1",
+  "rules": [
+    {
+      "id": "infer-permitted-education-recommendation",
+      "priority": 100,
+      "when": [
+        { "type": "healthcare-professional", "binding": "professional" },
+        { "type": "communication-permission", "binding": "permission" },
+        { "type": "education-content", "binding": "content" }
+      ],
+      "condition": {
+        "kind": "all",
+        "conditions": [
+          {
+            "kind": "compare",
+            "operator": "equals",
+            "left": { "kind": "path", "binding": "professional", "path": "identityStatus" },
+            "right": { "kind": "literal", "value": "verified" }
+          },
+          {
+            "kind": "compare",
+            "operator": "equals",
+            "left": { "kind": "path", "binding": "permission", "path": "professionalId" },
+            "right": { "kind": "path", "binding": "professional", "path": "id" }
+          },
+          {
+            "kind": "compare",
+            "operator": "equals",
+            "left": { "kind": "path", "binding": "permission", "path": "status" },
+            "right": { "kind": "literal", "value": "active" }
+          },
+          {
+            "kind": "compare",
+            "operator": "equals",
+            "left": { "kind": "path", "binding": "permission", "path": "purpose" },
+            "right": { "kind": "literal", "value": "professional_education" }
+          },
+          {
+            "kind": "compare",
+            "operator": "equals",
+            "left": { "kind": "path", "binding": "permission", "path": "channel" },
+            "right": { "kind": "path", "binding": "professional", "path": "preferredChannel" }
+          },
+          {
+            "kind": "compare",
+            "operator": "equals",
+            "left": { "kind": "path", "binding": "content", "path": "specialty" },
+            "right": { "kind": "path", "binding": "professional", "path": "specialty" }
+          },
+          {
+            "kind": "compare",
+            "operator": "equals",
+            "left": { "kind": "path", "binding": "content", "path": "status" },
+            "right": { "kind": "literal", "value": "approved" }
+          },
+          {
+            "kind": "compare",
+            "operator": "equals",
+            "left": { "kind": "path", "binding": "content", "path": "purpose" },
+            "right": { "kind": "literal", "value": "professional_education" }
+          },
+          {
+            "kind": "notExists",
+            "pattern": {
+              "type": "communication-suppression",
+              "binding": "suppression",
+              "where": {
+                "kind": "all",
+                "conditions": [
+                  {
+                    "kind": "compare",
+                    "operator": "equals",
+                    "left": { "kind": "path", "binding": "suppression", "path": "professionalId" },
+                    "right": { "kind": "path", "binding": "professional", "path": "id" }
+                  },
+                  {
+                    "kind": "compare",
+                    "operator": "equals",
+                    "left": { "kind": "path", "binding": "suppression", "path": "channel" },
+                    "right": { "kind": "path", "binding": "permission", "path": "channel" }
+                  },
+                  {
+                    "kind": "compare",
+                    "operator": "equals",
+                    "left": { "kind": "path", "binding": "suppression", "path": "campaignId" },
+                    "right": { "kind": "path", "binding": "content", "path": "campaignId" }
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "actions": [
+        {
+          "kind": "inferFact",
+          "type": "professional-engagement-recommendation",
+          "data": {
+            "professionalId": { "$path": "professional.id" },
+            "contentId": { "$path": "content.id" },
+            "channel": { "$path": "permission.channel" },
+            "campaignId": { "$path": "content.campaignId" },
+            "purpose": "professional_education"
+          }
+        }
+      ]
+    },
+    {
+      "id": "queue-recommendation-for-review",
+      "priority": 50,
+      "when": [{ "type": "professional-engagement-recommendation", "binding": "recommendation" }],
+      "actions": [
+        {
+          "kind": "emitCommand",
+          "type": "queueProfessionalEducationRecommendation",
+          "payload": {
+            "professionalId": { "$path": "recommendation.professionalId" },
+            "contentId": { "$path": "recommendation.contentId" },
+            "channel": { "$path": "recommendation.channel" },
+            "campaignId": { "$path": "recommendation.campaignId" },
+            "purpose": { "$path": "recommendation.purpose" }
+          }
+        }
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "name": "recommendationsForProfessional",
+      "parameters": ["professionalId"],
+      "when": [{ "type": "professional-engagement-recommendation", "binding": "recommendation" }],
+      "condition": {
+        "kind": "compare",
+        "operator": "equals",
+        "left": { "kind": "path", "binding": "recommendation", "path": "professionalId" },
+        "right": { "kind": "parameter", "name": "professionalId" }
+      }
+    }
+  ]
+}

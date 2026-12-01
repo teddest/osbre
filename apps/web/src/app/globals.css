@@ -26,6 +26,7 @@
   --color-input: var(--input);
   --color-ring: var(--ring);
   --color-osbre-link: var(--color-link);
+  --color-osbre-link-deep: var(--color-link-deep);
   --color-osbre-link-soft: var(--color-link-soft);
   --color-osbre-error: var(--color-error);
   --color-osbre-warning: var(--color-warning);

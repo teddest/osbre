@@ -94,6 +94,7 @@ export function DraftTester({ definition, rules }: { definition: unknown; rules:
   const [selectedIndex, setSelectedIndex] = useState(0);
   const currentIndex = Math.min(selectedIndex, rules.length - 1);
   const selectedRule = rules[currentIndex] ?? rules[0]!;
+  const ruleItems = rules.map((rule, index) => ({ value: String(index), label: rule.id.trim() || `Rule ${index + 1}` }));
   const [sample, setSample] = useState({ index: 0, value: rules[0]!.value });
   const [queriesText, setQueriesText] = useState("[]");
   const sampleValue = sample.index === currentIndex ? sample.value : selectedRule.value;
@@ -110,7 +111,7 @@ export function DraftTester({ definition, rules }: { definition: unknown; rules:
         <form action={formAction} className={rules.length > 1 ? "grid items-end gap-osbre-md md:grid-cols-[1fr_1fr_auto]" : "grid items-end gap-osbre-md md:grid-cols-[1fr_auto]"}>
           {rules.length > 1 && (
             <div className="grid gap-osbre-xxs">
-              <Select onValueChange={(value) => {
+              <Select items={ruleItems} onValueChange={(value) => {
                 if (value === null) return;
                 const index = Number(value);
                 setSelectedIndex(index);

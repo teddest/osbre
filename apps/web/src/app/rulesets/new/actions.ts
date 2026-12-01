@@ -61,7 +61,7 @@ export async function submitRuleset(
     if (!isRecord(parsed)) throw new Error("The rule definition must be a JSON object.");
     definition = { ...parsed, id: key, version: 1, operatorVersion: "v1" };
   } catch {
-    return { status: "error", message: "Enter a valid JSON object for the rule definition.", issues: [] };
+    return { status: "error", message: "The generated ruleset definition could not be read. Review the form or re-import the decision table.", issues: [] };
   }
 
   const { session } = await requireWebSession();

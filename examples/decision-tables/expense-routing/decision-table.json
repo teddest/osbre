@@ -1,0 +1,43 @@
+{
+  "kind": "decisionTable",
+  "id": "decision-table-expense-routing",
+  "version": 1,
+  "operatorVersion": "v1",
+  "hitPolicy": "first",
+  "factType": "expense",
+  "binding": "expense",
+  "columns": [
+    { "id": "amount", "path": "amount", "operator": "greaterThanOrEqual" }
+  ],
+  "rows": [
+    {
+      "id": "executive-approval",
+      "cells": [5000],
+      "commandType": "requestApproval",
+      "payload": {
+        "expenseId": { "$path": "expense.id" },
+        "approverRole": "executive",
+        "reason": "expense is at least 5000"
+      }
+    },
+    {
+      "id": "manager-approval",
+      "cells": [1000],
+      "commandType": "requestApproval",
+      "payload": {
+        "expenseId": { "$path": "expense.id" },
+        "approverRole": "manager",
+        "reason": "expense is at least 1000"
+      }
+    },
+    {
+      "id": "automatic-approval",
+      "cells": [0],
+      "commandType": "approveExpense",
+      "payload": {
+        "expenseId": { "$path": "expense.id" },
+        "reason": "expense is below the approval threshold"
+      }
+    }
+  ]
+}

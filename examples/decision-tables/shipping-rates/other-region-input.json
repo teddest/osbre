@@ -1,0 +1,7 @@
+[
+  {
+    "id": "order-south-standard",
+    "type": "order",
+    "data": { "id": "order-south-standard", "region": "south", "subtotal": 50 }
+  }
+]

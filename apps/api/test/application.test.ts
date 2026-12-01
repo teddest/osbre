@@ -30,6 +30,17 @@ class MemoryPersistence implements RulePersistence {
   }
 
   async findRuleset(tenantId: string, rulesetId: string) { const value = this.rulesets.get(rulesetId); return value?.tenantId === tenantId ? value : null; }
+  async deleteRuleset(tenantId: string, rulesetId: string, actor?: { issuer: string; subject: string }) {
+    const ruleset = await this.findRuleset(tenantId, rulesetId);
+    if (!ruleset) return "notFound" as const;
+    const versions = [...this.versions.values()].filter((version) => version.tenantId === tenantId && version.rulesetId === rulesetId);
+    const versionIds = new Set(versions.map((version) => version.id));
+    if ([...this.evaluations.values()].some((evaluation) => evaluation.tenantId === tenantId && versionIds.has(evaluation.rulesetVersionId))) return "hasEvaluations" as const;
+    versions.forEach((version) => this.versions.delete(version.id));
+    this.rulesets.delete(rulesetId);
+    this.audits.push({ eventType: "rulesetDeleted", subjectId: rulesetId, ...(actor ? { actor } : {}) });
+    return "deleted" as const;
+  }
   async findVersion(tenantId: string, versionId: string) { const value = this.versions.get(versionId); return value?.tenantId === tenantId ? value : null; }
   async findLatestVersion(tenantId: string, rulesetId: string) {
     return [...this.versions.values()]
@@ -211,6 +222,27 @@ test("isolates rulesets, versions, and evaluation records by tenant", async () =
     () => evaluations.findEvaluation("tenant-b", "tenant-eval"),
     (error: unknown) => error instanceof ApplicationError && error.code === "EVALUATION_NOT_FOUND",
   );
+});
+
+test("deletes unused rulesets but keeps rulesets with evaluation history", async () => {
+  const persistence = new MemoryPersistence();
+  const rulesets = new RulesetService(persistence);
+  const unusedDraft = await rulesets.createDraft(tenantId, { key: "unused", name: "Unused", definition });
+  await rulesets.deleteRuleset(tenantId, unusedDraft.rulesetId);
+  assert.equal(await rulesets.findRuleset(tenantId, unusedDraft.rulesetId), null);
+  assert.equal(await rulesets.findVersion(tenantId, unusedDraft.id), null);
+  assert.equal(persistence.audits.at(-1)?.eventType, "rulesetDeleted");
+
+  const usedDraft = await rulesets.createDraft(tenantId, { key: "used", name: "Used", definition });
+  const published = await rulesets.publishVersion(tenantId, usedDraft.id);
+  await rulesets.activateVersion(tenantId, published.id);
+  const evaluations = new EvaluationService(persistence, persistence);
+  await evaluations.evaluate({ tenantId, rulesetId: usedDraft.rulesetId, facts });
+  await assert.rejects(
+    () => rulesets.deleteRuleset(tenantId, usedDraft.rulesetId),
+    (error: unknown) => error instanceof ApplicationError && error.code === "RULESET_HAS_EVALUATIONS",
+  );
+  assert.ok(await rulesets.findRuleset(tenantId, usedDraft.rulesetId));
 });
 
 test("creates a new version and rolls back without mutating history", async () => {
