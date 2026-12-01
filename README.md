@@ -1,5 +1,7 @@
 # OSBRE
 
+> **Status: Beta / work in progress.** OSBRE is under active development; APIs, rule-definition formats, and console workflows may change. Treat it as an early-stage project, not a stable production release.
+
 OSBRE (Open Source Business Rules Engine) helps teams move operational decisions out of application code and into explicit, versioned business rules. Applications submit facts to OSBRE and receive decisions, commands, derived facts, query results, and an explanation of how the rules reached them.
 
 The project includes a GraphQL API and an authenticated Next.js console. Rules are data-only JSON—not embedded scripts—so definitions can be validated, versioned, reviewed, and evaluated consistently. OSBRE is designed for stateless evaluations: each request uses one selected ruleset version and its own facts; working memory does not persist between requests.
