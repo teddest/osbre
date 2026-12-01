@@ -374,6 +374,39 @@ Example response:
 }
 ```
 
+## Inference and read-only queries
+
+A rule can add an asserted fact with `assertFact` or a logically supported conclusion with
+`inferFact`. Logical facts are equivalent by fact type plus canonical JSON data, have stable
+`inferred:` IDs, and remain present while at least one grounded rule activation supports them.
+Retracting an asserted input can remove an unsupported conclusion and facts inferred from it;
+logical facts cannot be directly retracted. Inference is evaluated to a grounded fixed point
+within one request only.
+
+Rulesets may declare named queries with a list of parameter names, fact patterns, and an
+optional condition. Use a `parameter` value expression to compare a fact path with a supplied
+parameter. The evaluator runs requested queries after inference, and each row maps binding
+names to complete fact objects (`id`, `type`, and `data`). Query results are read-only, bounded
+by `maxQueryRows` (default 1,000), and redacted using the same configured evaluation privacy
+policy as facts and traces. A limited evaluation returns query status `incomplete`; an
+oversized query returns `limited` with no partial rows. A query definition in a ruleset looks like:
+
+```json
+{
+  "name": "eligibleCustomers",
+  "parameters": ["customerId"],
+  "when": [{ "type": "eligibility", "binding": "eligibility" }],
+  "condition": {
+    "kind": "compare",
+    "operator": "equals",
+    "left": { "kind": "path", "binding": "eligibility", "path": "customerId" },
+    "right": { "kind": "parameter", "name": "customerId" }
+  }
+}
+```
+
+See [`examples/inference-and-query`](../../examples/inference-and-query) for a chained inference and retraction example.
+
 ## Evaluate facts
 
 The `rulesetId` selects the ruleset's active version. Use `versionId` when an evaluation
@@ -393,6 +426,7 @@ mutation Evaluate($input: EvaluateInput!) {
     metrics
     trace
     error
+    queryResults
   }
 }
 ```
@@ -408,8 +442,12 @@ Variables:
     "traceMode": "full",
     "limits": {
       "maxFirings": 100,
-      "maxDerivedFacts": 100
+      "maxDerivedFacts": 100,
+      "maxQueryRows": 1000
     },
+    "queries": [
+      { "name": "eligibleCustomers", "parameters": { "customerId": "customer-001" } }
+    ],
     "facts": [
       {
         "id": "customer-001",

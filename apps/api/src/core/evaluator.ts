@@ -11,7 +11,10 @@ import type {
   FactPattern,
   JsonObject,
   JsonValue,
+  QueryRequest,
+  QueryResult,
   Rule,
+  RuleQuery,
   RuleSet,
   TemplateObject,
   TemplateValue,
@@ -20,168 +23,94 @@ import type {
 } from "./types.js";
 import { assertValidRuleSet } from "./validator.js";
 
-interface Bindings {
-  [binding: string]: Fact;
+interface Bindings { [binding: string]: Fact }
+interface Activation { rule: Rule; bindings: Bindings; key: string; factIds: string[] }
+
+const defaultLimits: EvaluationLimits = { maxFirings: 1_000, maxDerivedFacts: 1_000, maxQueryRows: 1_000 };
+
+export class QueryValidationError extends Error {
+  readonly code = "INVALID_QUERY_REQUEST" as const;
+  constructor(message: string) { super(message); this.name = "QueryValidationError"; }
 }
 
-interface Activation {
-  rule: Rule;
-  bindings: Bindings;
-  key: string;
-  factIds: string[];
+export class EvaluationRuntimeError extends Error {
+  readonly code = "INFERRED_FACT_RETRACTION" as const;
+  constructor() { super("Logically inferred facts cannot be directly retracted"); this.name = "EvaluationRuntimeError"; }
 }
 
-const defaultLimits: EvaluationLimits = {
-  maxFirings: 1_000,
-  maxDerivedFacts: 1_000,
-};
-
-function clone<T>(value: T): T {
-  return JSON.parse(JSON.stringify(value)) as T;
+function clone<T>(value: T): T { return JSON.parse(JSON.stringify(value)) as T; }
+function isRecord(value: unknown): value is Record<string, unknown> { return typeof value === "object" && value !== null && !Array.isArray(value); }
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+  if (isRecord(value)) return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`).join(",")}}`;
+  return JSON.stringify(value);
 }
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function deepEqual(left: unknown, right: unknown): boolean {
-  return JSON.stringify(left) === JSON.stringify(right);
-}
-
+function deepEqual(left: unknown, right: unknown): boolean { return canonical(left) === canonical(right); }
 function readPath(value: unknown, path: string): unknown {
-  if (path.length === 0) {
-    return value;
-  }
-
+  if (!path) return value;
   return path.split(".").reduce<unknown>((current, segment) => {
-    if (current === null || current === undefined) {
-      return undefined;
-    }
-    if (Array.isArray(current) && /^\d+$/.test(segment)) {
-      return current[Number(segment)];
-    }
-    if (isRecord(current)) {
-      return current[segment];
-    }
+    if (current === null || current === undefined) return undefined;
+    if (Array.isArray(current) && /^\d+$/.test(segment)) return current[Number(segment)];
+    if (isRecord(current)) return current[segment];
     return undefined;
   }, value);
 }
-
-function evaluateValue(expression: ValueExpression, bindings: Bindings): unknown {
-  if (expression.kind === "literal") {
-    return expression.value;
-  }
-
+function evaluateValue(expression: ValueExpression, bindings: Bindings, parameters: Record<string, JsonValue> = {}): unknown {
+  if (expression.kind === "literal") return expression.value;
+  if (expression.kind === "parameter") return parameters[expression.name];
   const fact = bindings[expression.binding];
   return fact === undefined ? undefined : readPath(fact.data, expression.path);
 }
-
 function compareValues(operator: ComparisonOperator, left: unknown, right: unknown): boolean {
   switch (operator) {
-    case "equals":
-      return deepEqual(left, right);
-    case "notEquals":
-      return !deepEqual(left, right);
-    case "greaterThan":
-      return typeof left === "number" && typeof right === "number" && left > right;
-    case "greaterThanOrEqual":
-      return typeof left === "number" && typeof right === "number" && left >= right;
-    case "lessThan":
-      return typeof left === "number" && typeof right === "number" && left < right;
-    case "lessThanOrEqual":
-      return typeof left === "number" && typeof right === "number" && left <= right;
-    case "in":
-      return Array.isArray(right) && right.some((item) => deepEqual(item, left));
-    case "contains":
-      return typeof right === "string" && typeof left === "string"
-        ? right.includes(left)
-        : Array.isArray(right) && right.some((item) => deepEqual(item, left));
+    case "equals": return deepEqual(left, right);
+    case "notEquals": return !deepEqual(left, right);
+    case "greaterThan": return typeof left === "number" && typeof right === "number" && left > right;
+    case "greaterThanOrEqual": return typeof left === "number" && typeof right === "number" && left >= right;
+    case "lessThan": return typeof left === "number" && typeof right === "number" && left < right;
+    case "lessThanOrEqual": return typeof left === "number" && typeof right === "number" && left <= right;
+    case "in": return Array.isArray(right) && right.some((item) => deepEqual(item, left));
+    case "contains": return typeof right === "string" && typeof left === "string" ? right.includes(left) : Array.isArray(right) && right.some((item) => deepEqual(item, left));
   }
-
-  /* c8 ignore next */
-  return false;
 }
-
-function usedFactIds(bindings: Bindings): Set<string> {
-  return new Set(Object.values(bindings).map((fact) => fact.id));
-}
-
-function matchingPattern(pattern: FactPattern, base: Bindings, facts: Fact[], excludeUsedFacts: boolean): Bindings[] {
+function usedFactIds(bindings: Bindings): Set<string> { return new Set(Object.values(bindings).map((fact) => fact.id)); }
+function matchingPattern(pattern: FactPattern, base: Bindings, facts: Fact[], excludeUsedFacts: boolean, parameters: Record<string, JsonValue> = {}): Bindings[] {
   const matches: Bindings[] = [];
   const used = usedFactIds(base);
-
   for (const fact of facts) {
-    if (fact.type !== pattern.type || (excludeUsedFacts && used.has(fact.id))) {
-      continue;
-    }
-
+    if (fact.type !== pattern.type || (excludeUsedFacts && used.has(fact.id))) continue;
     const bindings = { ...base, [pattern.binding]: fact };
-    if (pattern.where === undefined || evaluateCondition(pattern.where, bindings, facts)) {
-      matches.push(bindings);
-    }
+    if (pattern.where === undefined || evaluateCondition(pattern.where, bindings, facts, parameters)) matches.push(bindings);
   }
-
   return matches;
 }
-
-function evaluateCondition(condition: Condition, bindings: Bindings, facts: Fact[]): boolean {
+function evaluateCondition(condition: Condition, bindings: Bindings, facts: Fact[], parameters: Record<string, JsonValue> = {}): boolean {
   switch (condition.kind) {
-    case "compare":
-      return compareValues(
-        condition.operator,
-        evaluateValue(condition.left, bindings),
-        evaluateValue(condition.right, bindings),
-      );
-    case "all":
-      return condition.conditions.every((item) => evaluateCondition(item, bindings, facts));
-    case "any":
-      return condition.conditions.some((item) => evaluateCondition(item, bindings, facts));
-    case "not":
-      return !evaluateCondition(condition.condition, bindings, facts);
-    case "exists":
-      return matchingPattern(condition.pattern, bindings, facts, false).length > 0;
-    case "notExists":
-      return matchingPattern(condition.pattern, bindings, facts, false).length === 0;
+    case "compare": return compareValues(condition.operator, evaluateValue(condition.left, bindings, parameters), evaluateValue(condition.right, bindings, parameters));
+    case "all": return condition.conditions.every((item) => evaluateCondition(item, bindings, facts, parameters));
+    case "any": return condition.conditions.some((item) => evaluateCondition(item, bindings, facts, parameters));
+    case "not": return !evaluateCondition(condition.condition, bindings, facts, parameters);
+    case "exists": return matchingPattern(condition.pattern, bindings, facts, false, parameters).length > 0;
+    case "notExists": return matchingPattern(condition.pattern, bindings, facts, false, parameters).length === 0;
   }
 }
-
 function matchingEnvironments(rule: Rule, facts: Fact[]): Bindings[] {
   let environments: Bindings[] = [{}];
-
   for (const pattern of rule.when) {
     environments = environments.flatMap((environment) => matchingPattern(pattern, environment, facts, true));
-    if (environments.length === 0) {
-      return [];
-    }
+    if (!environments.length) return [];
   }
-
-  return rule.condition === undefined
-    ? environments
-    : environments.filter((environment) => evaluateCondition(rule.condition!, environment, facts));
+  return rule.condition === undefined ? environments : environments.filter((environment) => evaluateCondition(rule.condition!, environment, facts));
 }
-
 function activationKey(rule: Rule, bindings: Bindings): string {
-  const bindingKey = Object.entries(bindings)
-    .sort(([left], [right]) => left.localeCompare(right))
-    .map(([name, fact]) => `${name}=${fact.id}`)
-    .join(",");
-  return `${rule.id}|${bindingKey}`;
+  const bindingKey = Object.entries(bindings).sort(([a], [b]) => a.localeCompare(b)).map(([name, fact]) => [name, fact.id]);
+  return JSON.stringify([rule.id, bindingKey]);
 }
-
 function findActivations(ruleset: RuleSet, facts: Fact[]): Activation[] {
-  return ruleset.rules
-    .flatMap((rule) => matchingEnvironments(rule, facts).map((bindings) => ({
-      rule,
-      bindings,
-      key: activationKey(rule, bindings),
-      factIds: Object.values(bindings).map((fact) => fact.id),
-    })))
-    .sort((left, right) =>
-      right.rule.priority - left.rule.priority
-      || left.rule.id.localeCompare(right.rule.id)
-      || left.key.localeCompare(right.key));
+  return ruleset.rules.flatMap((rule) => matchingEnvironments(rule, facts).map((bindings) => ({
+    rule, bindings, key: activationKey(rule, bindings), factIds: Object.values(bindings).map((fact) => fact.id),
+  }))).sort((a, b) => b.rule.priority - a.rule.priority || a.rule.id.localeCompare(b.rule.id) || a.key.localeCompare(b.key));
 }
-
 function resolveTemplateValue(value: TemplateValue, bindings: Bindings): JsonValue {
   if (isRecord(value) && Object.keys(value).length === 1 && typeof value.$path === "string") {
     const separator = value.$path.indexOf(".");
@@ -191,174 +120,208 @@ function resolveTemplateValue(value: TemplateValue, bindings: Bindings): JsonVal
     const resolved = fact === undefined ? undefined : readPath(fact.data, path);
     return resolved === undefined ? null : clone(resolved as JsonValue);
   }
-
-  if (Array.isArray(value)) {
-    return value.map((item) => resolveTemplateValue(item, bindings));
-  }
-
-  if (isRecord(value)) {
-    return Object.fromEntries(
-      Object.entries(value).map(([key, item]) => [key, resolveTemplateValue(item as TemplateValue, bindings)]),
-    ) as JsonObject;
-  }
-
+  if (Array.isArray(value)) return value.map((item) => resolveTemplateValue(item, bindings));
+  if (isRecord(value)) return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, resolveTemplateValue(item as TemplateValue, bindings)])) as JsonObject;
   return value as JsonValue;
 }
-
-function resolveTemplate(value: TemplateObject, bindings: Bindings): JsonObject {
-  return resolveTemplateValue(value, bindings) as JsonObject;
-}
-
-function createTrace(mode: EvaluationRequest["traceMode"]): {
-  events: TraceEvent[];
-  add: (event: Omit<TraceEvent, "sequence">, summary?: boolean) => void;
-} {
+function resolveTemplate(value: TemplateObject, bindings: Bindings): JsonObject { return resolveTemplateValue(value, bindings) as JsonObject; }
+function stableFactId(signature: string): string { return `inferred:${encodeURIComponent(signature)}`; }
+function createTrace(mode: EvaluationRequest["traceMode"]): { events: TraceEvent[]; add: (event: Omit<TraceEvent, "sequence">, summary?: boolean) => void } {
   const events: TraceEvent[] = [];
-  return {
-    events,
-    add(event, summary = false) {
-      if (mode === "none" || (mode === "summary" && !summary)) {
-        return;
-      }
-      events.push({ sequence: events.length + 1, ...event });
-    },
-  };
+  return { events, add(event, summary = false) { if (mode === "none" || (mode === "summary" && !summary)) return; events.push({ sequence: events.length + 1, ...event }); } };
 }
-
-function invalidLimit(value: number | undefined): boolean {
-  return value !== undefined && (!Number.isInteger(value) || value < 0);
+function invalidLimit(value: number | undefined): boolean { return value !== undefined && (!Number.isInteger(value) || value < 0); }
+function validateQueryRequests(definitions: RuleQuery[], requests: QueryRequest[]): Map<string, QueryRequest> {
+  const available = new Map(definitions.map((query) => [query.name, query]));
+  const selected = new Map<string, QueryRequest>();
+  for (const request of requests) {
+    if (!isRecord(request) || typeof request.name !== "string" || request.name.length === 0) throw new QueryValidationError("Each query request requires a name");
+    const definition = available.get(request.name);
+    if (!definition) throw new QueryValidationError(`Unknown query '${request.name}'`);
+    if (selected.has(request.name)) throw new QueryValidationError(`Query '${request.name}' was requested more than once`);
+    const parameters = request.parameters ?? {};
+    if (!isRecord(parameters)) throw new QueryValidationError(`Parameters for query '${request.name}' must be a JSON object`);
+    const allowed = new Set(definition.parameters);
+    for (const parameter of definition.parameters) {
+      if (!Object.hasOwn(parameters, parameter)) throw new QueryValidationError(`Query '${request.name}' requires parameter '${parameter}'`);
+    }
+    for (const parameter of Object.keys(parameters)) {
+      if (!allowed.has(parameter)) throw new QueryValidationError(`Query '${request.name}' does not declare parameter '${parameter}'`);
+    }
+    selected.set(request.name, { name: request.name, parameters: parameters as Record<string, JsonValue> });
+  }
+  return selected;
+}
+function queryRows(query: RuleQuery, parameters: Record<string, JsonValue>, facts: Fact[], limit: number): QueryResult {
+  const unique = new Map<string, Bindings>();
+  const visit = (patternIndex: number, bindings: Bindings): void => {
+    if (unique.size > limit) return;
+    if (patternIndex === query.when.length) {
+      if (query.condition && !evaluateCondition(query.condition, bindings, facts, parameters)) return;
+      const key = JSON.stringify(Object.entries(bindings).sort(([a], [b]) => a.localeCompare(b)).map(([name, fact]) => [name, fact.id]));
+      unique.set(key, bindings);
+      return;
+    }
+    const pattern = query.when[patternIndex]!;
+    const used = usedFactIds(bindings);
+    for (const fact of facts) {
+      if (fact.type !== pattern.type || used.has(fact.id)) continue;
+      const next = { ...bindings, [pattern.binding]: fact };
+      if (pattern.where === undefined || evaluateCondition(pattern.where, next, facts, parameters)) visit(patternIndex + 1, next);
+      if (unique.size > limit) return;
+    }
+  };
+  visit(0, {});
+  const ordered = [...unique.entries()].sort(([a], [b]) => a.localeCompare(b));
+  if (ordered.length > limit) return { name: query.name, status: "limited", rows: [] };
+  return { name: query.name, status: "completed", rows: ordered.map(([, bindings]) => ({ bindings })) };
 }
 
 export function evaluate(request: EvaluationRequest): EvaluationResult {
   assertValidRuleSet(request.ruleset);
   const limits = { ...defaultLimits, ...request.limits };
-  if (invalidLimit(limits.maxFirings) || invalidLimit(limits.maxDerivedFacts)) {
-    throw new RangeError("Evaluation limits must be non-negative integers");
-  }
-
-  const facts = clone(request.facts);
+  if (invalidLimit(limits.maxFirings) || invalidLimit(limits.maxDerivedFacts) || invalidLimit(limits.maxQueryRows)) throw new RangeError("Evaluation limits must be non-negative integers");
+  const queryRequests = validateQueryRequests(request.ruleset.queries ?? [], request.queries ?? []);
+  let facts = clone(request.facts);
+  const assertedIds = new Set(facts.map((fact) => fact.id));
+  const inferredFacts = new Map<string, Fact>();
+  const inferenceSupports = new Map<string, Set<string>>();
   const commands: Command[] = [];
   const fired = new Set<string>();
   const trace = createTrace(request.traceMode ?? "full");
-  const metrics: EvaluationMetrics = {
-    activationCount: 0,
-    firedRuleCount: 0,
-    actionCount: 0,
-    inputFactCount: facts.length,
-    derivedFactCount: 0,
-    retractedFactCount: 0,
-  };
+  const metrics: EvaluationMetrics = { activationCount: 0, firedRuleCount: 0, actionCount: 0, inputFactCount: facts.length, derivedFactCount: 0, retractedFactCount: 0, inferredFactCount: 0 };
   let derivedSequence = 0;
   let status: EvaluationResult["status"] = "completed";
   let terminationReason: EvaluationResult["terminationReason"] = "quiescence";
   let error: EvaluationResult["error"];
 
-  trace.add({
-    type: "evaluationStarted",
-    details: { rulesetId: request.ruleset.id, version: request.ruleset.version },
-  }, true);
-  for (const fact of facts) {
-    trace.add({ type: "factAsserted", factIds: [fact.id], details: { factType: fact.type } });
-  }
+  trace.add({ type: "evaluationStarted", details: { rulesetId: request.ruleset.id, version: request.ruleset.version } }, true);
+  for (const fact of facts) trace.add({ type: "factAsserted", factIds: [fact.id], details: { factType: fact.type } });
 
+  // Rebuild the grounded logical closure from asserted facts. Rebuilding from roots
+  // prevents a cycle of inferred facts from keeping itself alive.
+  const reconcileInference = (): void => {
+    const roots = facts.filter((fact) => !inferredFacts.has(fact.id));
+    const grounded = new Map(roots.map((fact) => [fact.id, fact]));
+    const candidates = new Map<string, { fact: Fact; supports: Set<string>; ruleId: string; factIds: string[] }>();
+    let changed = true;
+    while (changed && status === "completed") {
+      changed = false;
+      const working = [...grounded.values()];
+      for (const activation of findActivations(request.ruleset, working)) {
+        for (const action of activation.rule.actions) {
+          if (action.kind !== "inferFact") continue;
+          const data = resolveTemplate(action.data, activation.bindings);
+          if (roots.some((root) => root.type === action.type && canonical(root.data) === canonical(data))) continue;
+          const signature = canonical([action.type, data]);
+          const id = stableFactId(signature);
+          const fact = { id, type: action.type, data };
+          const candidate = candidates.get(signature) ?? { fact, supports: new Set<string>(), ruleId: activation.rule.id, factIds: activation.factIds };
+          candidate.supports.add(activation.key);
+          candidates.set(signature, candidate);
+          if (!grounded.has(id) && !roots.some((root) => root.id === id)) {
+            if (metrics.derivedFactCount + (grounded.size - roots.length) >= limits.maxDerivedFacts) {
+              status = "limited";
+              terminationReason = "safety_limit";
+              error = { code: "EVALUATION_LIMIT", message: "Maximum derived fact limit exceeded" };
+              break;
+            }
+            grounded.set(id, fact);
+            changed = true;
+          }
+        }
+        if (status === "limited") break;
+      }
+    }
+    if (status === "limited") return;
+    const next = new Map<string, Fact>();
+    const nextSupports = new Map<string, Set<string>>();
+    for (const candidate of candidates.values()) {
+      if (grounded.has(candidate.fact.id) && !assertedIds.has(candidate.fact.id)) {
+        next.set(candidate.fact.id, candidate.fact);
+        nextSupports.set(candidate.fact.id, candidate.supports);
+      }
+    }
+    for (const [id, previous] of inferredFacts) {
+      const supports = nextSupports.get(id) ?? new Set<string>();
+      for (const support of inferenceSupports.get(id) ?? []) {
+        if (!supports.has(support)) trace.add({ type: "inferenceSupportWithdrawn", factIds: [id], details: { activation: support, remainingSupports: supports.size } });
+      }
+      if (!next.has(id)) trace.add({ type: "inferredFactRetracted", factIds: [id], details: { factType: previous.type } });
+    }
+    for (const [id, fact] of next) {
+      const before = inferredFacts.get(id);
+      const beforeSupports = inferenceSupports.get(id) ?? new Set<string>();
+      for (const support of nextSupports.get(id) ?? []) {
+        if (!beforeSupports.has(support)) {
+          const activation = findActivations(request.ruleset, [...grounded.values()]).find((candidate) => candidate.key === support);
+          trace.add({ type: "inferenceSupported", ruleId: activation?.rule.id, factIds: [id], details: { activation: support, supportingFactIds: activation?.factIds ?? [] } });
+        }
+      }
+      if (!before) trace.add({ type: "factDerived", ruleId: candidates.get(canonical([fact.type, fact.data]))?.ruleId, factIds: [id], details: { factType: fact.type, inferred: true } });
+    }
+    inferredFacts.clear(); next.forEach((fact, id) => inferredFacts.set(id, fact));
+    inferenceSupports.clear(); nextSupports.forEach((supports, id) => inferenceSupports.set(id, supports));
+    facts = [...roots, ...inferredFacts.values()];
+    metrics.inferredFactCount = inferredFacts.size;
+  };
+
+  const isLimited = (): boolean => status === "limited";
   while (true) {
+    reconcileInference();
+    if (isLimited()) break;
     const activations = findActivations(request.ruleset, facts);
     metrics.activationCount += activations.filter((candidate) => !fired.has(candidate.key)).length;
     const activation = activations.find((candidate) => !fired.has(candidate.key));
-
-    if (activation === undefined) {
-      break;
-    }
-
+    if (activation === undefined) break;
     if (metrics.firedRuleCount >= limits.maxFirings) {
-      status = "limited";
-      terminationReason = "safety_limit";
-      error = { code: "EVALUATION_LIMIT", message: "Maximum rule firing limit exceeded" };
-      break;
+      status = "limited"; terminationReason = "safety_limit"; error = { code: "EVALUATION_LIMIT", message: "Maximum rule firing limit exceeded" }; break;
     }
-
-    fired.add(activation.key);
-    metrics.firedRuleCount += 1;
-    trace.add({
-      type: "activationCreated",
-      ruleId: activation.rule.id,
-      factIds: activation.factIds,
-      details: { priority: activation.rule.priority },
-    });
+    fired.add(activation.key); metrics.firedRuleCount += 1;
+    trace.add({ type: "activationCreated", ruleId: activation.rule.id, factIds: activation.factIds, details: { priority: activation.rule.priority } });
     trace.add({ type: "activationFired", ruleId: activation.rule.id, factIds: activation.factIds }, true);
-
     for (const action of activation.rule.actions) {
       if (action.kind === "emitCommand") {
-        const command = {
-          type: action.type,
-          payload: resolveTemplate(action.payload, activation.bindings),
-          ruleId: activation.rule.id,
-          factIds: activation.factIds,
-        } satisfies Command;
-        commands.push(command);
+        commands.push({ type: action.type, payload: resolveTemplate(action.payload, activation.bindings), ruleId: activation.rule.id, factIds: activation.factIds });
         metrics.actionCount += 1;
-        trace.add({
-          type: "commandEmitted",
-          ruleId: activation.rule.id,
-          factIds: activation.factIds,
-          details: { commandType: action.type },
-        }, true);
+        trace.add({ type: "commandEmitted", ruleId: activation.rule.id, factIds: activation.factIds, details: { commandType: action.type } }, true);
       } else if (action.kind === "assertFact") {
         const id = action.id ?? `${activation.rule.id}:derived:${derivedSequence + 1}`;
-        if (facts.some((fact) => fact.id === id)) {
-          metrics.actionCount += 1;
-          continue;
-        }
+        if (facts.some((fact) => fact.id === id)) { metrics.actionCount += 1; continue; }
         if (metrics.derivedFactCount >= limits.maxDerivedFacts) {
-          status = "limited";
-          terminationReason = "safety_limit";
-          error = { code: "EVALUATION_LIMIT", message: "Maximum derived fact limit exceeded" };
-          break;
+          status = "limited"; terminationReason = "safety_limit"; error = { code: "EVALUATION_LIMIT", message: "Maximum derived fact limit exceeded" }; break;
         }
         derivedSequence += 1;
         const fact = { id, type: action.type, data: resolveTemplate(action.data, activation.bindings) };
-        facts.push(fact);
-        metrics.derivedFactCount += 1;
-        metrics.actionCount += 1;
-        trace.add({
-          type: "factDerived",
-          ruleId: activation.rule.id,
-          factIds: [fact.id],
-          details: { factType: fact.type },
-        });
-      } else {
+        facts.push(fact); assertedIds.add(id); metrics.derivedFactCount += 1; metrics.actionCount += 1;
+        trace.add({ type: "factDerived", ruleId: activation.rule.id, factIds: [id], details: { factType: fact.type } });
+      } else if (action.kind === "retractFact") {
         const fact = activation.bindings[action.binding];
-        const index = fact === undefined ? -1 : facts.findIndex((candidate) => candidate.id === fact.id);
-        if (index !== -1) {
-          facts.splice(index, 1);
-          metrics.retractedFactCount += 1;
-          trace.add({ type: "factRetracted", ruleId: activation.rule.id, factIds: [fact.id] });
-        }
+        if (fact && inferredFacts.has(fact.id)) throw new EvaluationRuntimeError();
+        const index = fact ? facts.findIndex((candidate) => candidate.id === fact.id) : -1;
+        if (index !== -1) { facts.splice(index, 1); assertedIds.delete(fact!.id); metrics.retractedFactCount += 1; trace.add({ type: "factRetracted", ruleId: activation.rule.id, factIds: [fact!.id] }); }
+        metrics.actionCount += 1;
+      } else {
         metrics.actionCount += 1;
       }
     }
-
-    if (status === "limited" || request.ruleset.hitPolicy === "first") {
-      break;
-    }
+    if (status === "limited" || request.ruleset.hitPolicy === "first") break;
   }
+  reconcileInference();
 
-  trace.add({
-    type: "evaluationTerminated",
-    details: { status, reason: terminationReason },
-  }, true);
+  const queryDefinitions = new Map((request.ruleset.queries ?? []).map((query) => [query.name, query]));
+  const queryResults: QueryResult[] = [...queryRequests.entries()].map(([name, requested]) => {
+    if (status !== "completed") return { name, status: "incomplete", rows: [] };
+    const definition = queryDefinitions.get(name)!;
+    return queryRows(definition, requested.parameters ?? {}, facts, limits.maxQueryRows);
+  });
+  for (const result of queryResults) trace.add({ type: "queryCompleted", details: { query: result.name, status: result.status, rowCount: result.rows.length } }, true);
+  if (queryResults.some((result) => result.status === "limited")) error = { code: "QUERY_RESULT_LIMIT", message: "Maximum query result row limit exceeded" };
 
+  trace.add({ type: "evaluationTerminated", details: { status, reason: terminationReason } }, true);
   return {
-    evaluationId: request.evaluationId,
-    rulesetId: request.ruleset.id,
-    rulesetVersion: request.ruleset.version,
-    strategy: "reference",
-    status,
-    terminationReason,
-    facts,
-    commands,
-    metrics,
-    trace: trace.events,
+    evaluationId: request.evaluationId, rulesetId: request.ruleset.id, rulesetVersion: request.ruleset.version,
+    strategy: "reference", status, terminationReason, facts, commands, metrics, trace: trace.events, queryResults,
     ...(error === undefined ? {} : { error }),
   };
 }

@@ -234,4 +234,10 @@ export const loanUnderwritingDefinition: RuleSet = {
       }],
     },
   ],
+  queries: [{
+    name: "underwritingDecisionByApplication",
+    parameters: ["applicationId"],
+    when: [{ type: "underwriting-decision", binding: "decision" }],
+    condition: compare("equals", path("decision", "applicationId"), { kind: "parameter", name: "applicationId" }),
+  }],
 };

@@ -42,7 +42,7 @@ const comparisonOperators = new Set([
   "contains",
 ]);
 
-const actionKinds = new Set(["emitCommand", "assertFact", "retractFact"]);
+const actionKinds = new Set(["emitCommand", "assertFact", "inferFact", "retractFact"]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -91,6 +91,13 @@ function validateValueExpression(value: unknown, path: string, issues: Validatio
     }
     if (typeof value.path !== "string") {
       addTypeIssue(issues, `${path}.path`, "a string");
+    }
+    return;
+  }
+
+  if (value.kind === "parameter") {
+    if (typeof value.name !== "string" || value.name.length === 0) {
+      issues.push({ path: `${path}.name`, code: "required", message: "Parameter name is required" });
     }
     return;
   }
@@ -218,11 +225,11 @@ function validateAction(value: unknown, path: string, issues: ValidationIssue[])
       issues.push({ path: `${path}.type`, code: "required", message: "Command type is required" });
     }
     validateTemplate(value.payload, `${path}.payload`, issues);
-  } else if (value.kind === "assertFact") {
+  } else if (value.kind === "assertFact" || value.kind === "inferFact") {
     if (typeof value.type !== "string" || value.type.length === 0) {
       issues.push({ path: `${path}.type`, code: "required", message: "Fact type is required" });
     }
-    if (value.id !== undefined && (typeof value.id !== "string" || value.id.length === 0)) {
+    if (value.kind === "assertFact" && value.id !== undefined && (typeof value.id !== "string" || value.id.length === 0)) {
       issues.push({ path: `${path}.id`, code: "invalid_type", message: "Fact id must be a non-empty string" });
     }
     validateTemplate(value.data, `${path}.data`, issues);
@@ -231,6 +238,88 @@ function validateAction(value: unknown, path: string, issues: ValidationIssue[])
   }
 
   return true;
+}
+
+function validateQuery(value: unknown, path: string, issues: ValidationIssue[]): void {
+  if (!isRecord(value)) {
+    addTypeIssue(issues, path, "a query");
+    return;
+  }
+  if (typeof value.name !== "string" || value.name.length === 0) {
+    issues.push({ path: `${path}.name`, code: "required", message: "Query name is required" });
+  }
+  const parameters = new Set<string>();
+  if (!Array.isArray(value.parameters)) {
+    addTypeIssue(issues, `${path}.parameters`, "an array of parameter names");
+  } else {
+    value.parameters.forEach((parameter, index) => {
+      if (typeof parameter !== "string" || parameter.length === 0) {
+        issues.push({ path: `${path}.parameters[${index}]`, code: "required", message: "Parameter name is required" });
+      } else if (parameters.has(parameter)) {
+        issues.push({ path: `${path}.parameters[${index}]`, code: "duplicate", message: `Parameter '${parameter}' is duplicated` });
+      } else parameters.add(parameter);
+    });
+  }
+  const bindings = new Set<string>();
+  if (!Array.isArray(value.when)) {
+    addTypeIssue(issues, `${path}.when`, "an array of fact patterns");
+  } else {
+    value.when.forEach((pattern, index) => {
+      if (validatePattern(pattern, `${path}.when[${index}]`, issues) && typeof pattern.binding === "string") {
+        if (bindings.has(pattern.binding)) issues.push({ path: `${path}.when[${index}].binding`, code: "duplicate", message: `Binding '${pattern.binding}' is duplicated` });
+        bindings.add(pattern.binding);
+      }
+    });
+  }
+  const inspect = (condition: unknown, conditionPath: string, availableBindings: Set<string>): void => {
+    if (!isRecord(condition)) return;
+    if (condition.kind === "compare") {
+      for (const [side, expression] of [["left", condition.left], ["right", condition.right]] as const) {
+        if (isRecord(expression) && expression.kind === "parameter" && typeof expression.name === "string" && !parameters.has(expression.name)) {
+          issues.push({ path: `${conditionPath}.${side}.name`, code: "invalid_value", message: `Undeclared query parameter '${expression.name}'` });
+        }
+        if (isRecord(expression) && expression.kind === "path" && typeof expression.binding === "string" && !availableBindings.has(expression.binding)) {
+          issues.push({ path: `${conditionPath}.${side}.binding`, code: "invalid_value", message: `Unknown query binding '${expression.binding}'` });
+        }
+      }
+    } else if (condition.kind === "all" || condition.kind === "any") {
+      if (Array.isArray(condition.conditions)) condition.conditions.forEach((child, index) => inspect(child, `${conditionPath}.conditions[${index}]`, availableBindings));
+    } else if (condition.kind === "not") inspect(condition.condition, `${conditionPath}.condition`, availableBindings);
+    else if ((condition.kind === "exists" || condition.kind === "notExists") && isRecord(condition.pattern)) {
+      const nested = new Set(availableBindings);
+      if (typeof condition.pattern.binding === "string") nested.add(condition.pattern.binding);
+      inspect(condition.pattern.where, `${conditionPath}.pattern.where`, nested);
+    }
+  };
+  if (value.condition !== undefined) {
+    validateCondition(value.condition, `${path}.condition`, issues);
+    inspect(value.condition, `${path}.condition`, bindings);
+  }
+  if (Array.isArray(value.when)) value.when.forEach((pattern, index) => {
+    if (isRecord(pattern) && pattern.where !== undefined) inspect(pattern.where, `${path}.when[${index}].where`, bindings);
+  });
+}
+
+function validateTemplateBindings(value: unknown, path: string, bindings: Set<string>, issues: ValidationIssue[]): void {
+  if (isRecord(value) && Object.keys(value).length === 1 && typeof value.$path === "string") {
+    const binding = value.$path.split(".", 1)[0]!;
+    if (!bindings.has(binding)) issues.push({ path: `${path}.$path`, code: "invalid_value", message: `Unknown template binding '${binding}'` });
+    return;
+  }
+  if (Array.isArray(value)) value.forEach((child, index) => validateTemplateBindings(child, `${path}[${index}]`, bindings, issues));
+  else if (isRecord(value)) Object.entries(value).forEach(([key, child]) => validateTemplateBindings(child, `${path}.${key}`, bindings, issues));
+}
+
+function rejectQueryParameters(condition: unknown, path: string, issues: ValidationIssue[]): void {
+  if (!isRecord(condition)) return;
+  if (condition.kind === "compare") {
+    for (const [side, expression] of [["left", condition.left], ["right", condition.right]] as const) {
+      if (isRecord(expression) && expression.kind === "parameter") issues.push({ path: `${path}.${side}`, code: "invalid_value", message: "Query parameters may only be referenced inside a named query" });
+    }
+  } else if ((condition.kind === "all" || condition.kind === "any") && Array.isArray(condition.conditions)) {
+    condition.conditions.forEach((child, index) => rejectQueryParameters(child, `${path}.conditions[${index}]`, issues));
+  } else if (condition.kind === "not") rejectQueryParameters(condition.condition, `${path}.condition`, issues);
+  else if ((condition.kind === "exists" || condition.kind === "notExists") && isRecord(condition.pattern)) rejectQueryParameters(condition.pattern.where, `${path}.pattern.where`, issues);
 }
 
 function validateRule(value: unknown, path: string, issues: ValidationIssue[]): value is Rule {
@@ -246,10 +335,10 @@ function validateRule(value: unknown, path: string, issues: ValidationIssue[]): 
     issues.push({ path: `${path}.priority`, code: "invalid_type", message: "Priority must be an integer" });
   }
 
+  const bindings = new Set<string>();
   if (!Array.isArray(value.when)) {
     addTypeIssue(issues, `${path}.when`, "an array");
   } else {
-    const bindings = new Set<string>();
     value.when.forEach((pattern, index) => {
       if (validatePattern(pattern, `${path}.when[${index}]`, issues) && typeof pattern.binding === "string") {
         if (bindings.has(pattern.binding)) {
@@ -261,18 +350,51 @@ function validateRule(value: unknown, path: string, issues: ValidationIssue[]): 
         }
         bindings.add(pattern.binding);
       }
+      if (isRecord(pattern) && pattern.where !== undefined) rejectQueryParameters(pattern.where, `${path}.when[${index}].where`, issues);
     });
   }
 
   if (value.condition !== undefined) {
     validateCondition(value.condition, `${path}.condition`, issues);
+    rejectQueryParameters(value.condition, `${path}.condition`, issues);
   }
   if (!Array.isArray(value.actions) || value.actions.length === 0) {
     issues.push({ path: `${path}.actions`, code: "required", message: "At least one action is required" });
   } else {
-    value.actions.forEach((action, index) => validateAction(action, `${path}.actions[${index}]`, issues));
+    value.actions.forEach((action, index) => {
+      validateAction(action, `${path}.actions[${index}]`, issues);
+      if (isRecord(action) && action.kind === "inferFact") validateTemplateBindings(action.data, `${path}.actions[${index}].data`, bindings, issues);
+    });
   }
   return true;
+}
+
+function collectDependencies(condition: unknown, negative = false): Array<{ type: string; negative: boolean }> {
+  if (!isRecord(condition)) return [];
+  if (condition.kind === "exists" || condition.kind === "notExists") {
+    const pattern = condition.pattern;
+    const ownNegative = condition.kind === "notExists";
+    const nested = isRecord(pattern) ? collectDependencies(pattern.where, negative !== ownNegative) : [];
+    return [...(isRecord(pattern) && typeof pattern.type === "string" ? [{ type: pattern.type, negative: negative !== ownNegative }] : []), ...nested];
+  }
+  if (condition.kind === "not") return collectDependencies(condition.condition, !negative);
+  if ((condition.kind === "all" || condition.kind === "any") && Array.isArray(condition.conditions)) {
+    return condition.conditions.flatMap((child) => collectDependencies(child, negative));
+  }
+  return [];
+}
+
+function hasPath(edges: Array<{ from: string; to: string }>, from: string, to: string): boolean {
+  const pending = [from];
+  const visited = new Set<string>();
+  while (pending.length) {
+    const current = pending.pop()!;
+    if (current === to) return true;
+    if (visited.has(current)) continue;
+    visited.add(current);
+    edges.filter((edge) => edge.from === current).forEach((edge) => pending.push(edge.to));
+  }
+  return false;
 }
 
 export function validateRuleSet(value: unknown): ValidationIssue[] {
@@ -301,18 +423,51 @@ export function validateRuleSet(value: unknown): ValidationIssue[] {
       message: "Hit policy must be 'first' or 'collect'",
     });
   }
+  if (value.queries !== undefined) {
+    if (!Array.isArray(value.queries)) addTypeIssue(issues, "queries", "an array");
+    else {
+      const names = new Set<string>();
+      value.queries.forEach((query, index) => {
+        validateQuery(query, `queries[${index}]`, issues);
+        if (isRecord(query) && typeof query.name === "string") {
+          if (names.has(query.name)) issues.push({ path: `queries[${index}].name`, code: "duplicate", message: `Query '${query.name}' is duplicated` });
+          names.add(query.name);
+        }
+      });
+    }
+  }
+
   if (!Array.isArray(value.rules)) {
     addTypeIssue(issues, "rules", "an array");
   } else {
     const ruleIds = new Set<string>();
+    const edges: Array<{ from: string; to: string }> = [];
+    const negativeEdges: Array<{ from: string; to: string; path: string }> = [];
     value.rules.forEach((rule, index) => {
       if (validateRule(rule, `rules[${index}]`, issues) && typeof rule.id === "string") {
-        if (ruleIds.has(rule.id)) {
-          issues.push({ path: `rules[${index}].id`, code: "duplicate", message: `Rule id '${rule.id}' is duplicated` });
-        }
+        if (ruleIds.has(rule.id)) issues.push({ path: `rules[${index}].id`, code: "duplicate", message: `Rule id '${rule.id}' is duplicated` });
         ruleIds.add(rule.id);
       }
+      if (!isRecord(rule) || !Array.isArray(rule.when) || !Array.isArray(rule.actions)) return;
+      const outputs = rule.actions.filter((action) => isRecord(action) && action.kind === "inferFact" && typeof action.type === "string").map((action) => (action as Record<string, unknown>).type as string);
+      if (!outputs.length) return;
+      const dependencies: Array<{ type: string; negative: boolean; path: string }> = [];
+      rule.when.forEach((pattern, patternIndex) => {
+        if (!isRecord(pattern) || typeof pattern.type !== "string") return;
+        const path = `rules[${index}].when[${patternIndex}]`;
+        dependencies.push({ type: pattern.type, negative: false, path });
+        dependencies.push(...collectDependencies(pattern.where).map((dependency) => ({ ...dependency, path: `${path}.where` })));
+      });
+      if (rule.condition !== undefined) dependencies.push(...collectDependencies(rule.condition).map((dependency) => ({ ...dependency, path: `rules[${index}].condition` })));
+      for (const input of dependencies) for (const output of outputs) {
+        const edge = { from: input.type, to: output };
+        edges.push(edge);
+        if (input.negative) negativeEdges.push({ ...edge, path: input.path });
+      }
     });
+    for (const edge of negativeEdges) {
+      if (hasPath(edges, edge.to, edge.from)) issues.push({ path: edge.path, code: "invalid_value", message: `Inference dependency cycle contains unstratified negation (${edge.from} -> ${edge.to})` });
+    }
   }
 
   return issues;

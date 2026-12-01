@@ -18,6 +18,7 @@ pnpm --filter @osbre/api build
 pnpm --filter @osbre/api test
 pnpm --filter @osbre/api test:integration
 pnpm --filter @osbre/api seed:demo
+pnpm --filter @osbre/api seed:demo:reset-local
 ```
 
 The development server listens on `http://localhost:5000` by default. Set `HOST` and
@@ -45,8 +46,11 @@ pnpm test:integration
 The initial schema includes rulesets, immutable ruleset versions, evaluation records, and
 audit events. The API's readiness probe checks PostgreSQL with `SELECT 1`. `seed:demo` idempotently
 adds active examples for customer loyalty pricing, shipping eligibility, expense approvals,
-multi-factor order fulfillment, and loan underwriting. `pnpm dev` runs it automatically after
-migrations. Valid and invalid fact fixtures are documented under
+multi-factor order fulfillment, and loan underwriting. These examples use grounded inference,
+chained actions, and parameterized queries. `pnpm dev` runs the non-destructive seed after
+migrations. The explicit `seed:demo:reset-local` command removes every ruleset and linked
+evaluation for tenant `local`, preserves audit records, then reseeds; use only when that
+local tenant data can be discarded. Valid and invalid fact fixtures are documented under
 [`../../examples/demo-rules`](../../examples/demo-rules).
 
 ## Core evaluator
@@ -56,9 +60,11 @@ versioned data-only rule AST and implements deterministic match-resolve-act exec
 commands, derived facts, retractions, structured traces, and safety limits. Native v1
 decision tables bind one fact type, compare input columns with row cells, and emit row
 commands. They support `first` and `collect` hit policies and compile into the same
-validated rule AST for preview and persisted evaluation. `pnpm test:coverage` enforces
-100% lines, statements, branches, and functions for the pure core evaluator. Type-only
-declarations are excluded from runtime coverage.
+validated rule AST for preview and persisted evaluation. Rules can also infer logically
+supported facts, track grounded provenance, and execute bounded named queries against the
+final working memory. `pnpm test:coverage` enforces 100% lines, statements, and functions
+and at least 95% branch coverage for the pure core evaluator. Type-only declarations are
+excluded from runtime coverage.
 
 Application orchestration lives under `src/application/`. `RulesetService` handles draft,
 validation, publication, activation, rollback, and audit events. `EvaluationService` selects

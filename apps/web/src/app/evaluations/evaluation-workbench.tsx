@@ -42,11 +42,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function ResultPanel({ result, message }: { result: EvaluationResult; message: string }) {
   const commands = Array.isArray(result.commands) ? result.commands : [];
   const trace = Array.isArray(result.trace) ? result.trace : [];
+  const queryResults = Array.isArray(result.queryResults) ? result.queryResults : [];
   const metricEntries = [
     ["Rules fired", result.metrics.firedRuleCount],
     ["Actions", result.metrics.actionCount],
     ["Input facts", result.metrics.inputFactCount],
     ["Derived facts", result.metrics.derivedFactCount],
+    ["Inferred facts", result.metrics.inferredFactCount],
   ] as const;
 
   return (
@@ -92,6 +94,19 @@ function ResultPanel({ result, message }: { result: EvaluationResult; message: s
             </p>
           )}
         </div>
+
+        {queryResults.length > 0 && (
+          <section className="space-y-osbre-sm">
+            <div className="flex flex-wrap items-center gap-osbre-xs"><h3 className="font-medium">Query results</h3><Badge variant="secondary">{queryResults.length}</Badge></div>
+            <ul className="space-y-osbre-xs">
+              {queryResults.map((queryResult, index) => (
+                <li className="space-y-osbre-xs rounded-control border border-border bg-background p-osbre-md" key={index}>
+                  <pre className={codeClass}>{pretty(queryResult)}</pre>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
 
         <details className="group rounded-control border border-border bg-background">
           <summary className="cursor-pointer px-osbre-md py-osbre-sm text-osbre-body font-medium marker:text-muted-foreground">
@@ -147,6 +162,7 @@ export function EvaluationWorkbench({ targets }: { targets: EvaluationTarget[] }
   }));
   const [targetValue, setTargetValue] = useState(targetItems[0]!.value);
   const [factsText, setFactsText] = useState(initialFacts);
+  const [queriesText, setQueriesText] = useState("[]");
 
   return (
     <div className="grid items-start gap-osbre-lg lg:grid-cols-[minmax(18rem,0.8fr)_minmax(0,1.2fr)]">
@@ -197,6 +213,20 @@ export function EvaluationWorkbench({ targets }: { targets: EvaluationTarget[] }
             <p className="text-osbre-small text-muted-foreground" id="evaluation-facts-help">
               Each fact needs an <code className="font-mono">id</code>, <code className="font-mono">type</code>, and JSON object <code className="font-mono">data</code>. Maximum 100 KB.
             </p>
+
+            <label className="grid gap-osbre-xxs text-osbre-body font-medium" htmlFor="evaluation-queries">
+              Requested queries <span className="font-normal text-muted-foreground">optional JSON array</span>
+              <textarea
+                className="min-h-24 w-full resize-y rounded-control border border-input bg-background px-osbre-sm py-osbre-sm font-mono text-osbre-small outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                id="evaluation-queries"
+                maxLength={50_000}
+                name="queries"
+                spellCheck={false}
+                onChange={(event) => setQueriesText(event.target.value)}
+                value={queriesText}
+              />
+            </label>
+            <p className="text-osbre-small text-muted-foreground">Request each named query as <code className="font-mono">&#123;&quot;name&quot;:&quot;lookup&quot;,&quot;parameters&quot;:&#123;...&#125;&#125;</code>. Results include asserted and inferred facts.</p>
 
             <Button className="w-full sm:w-auto" disabled={pending} type="submit">
               {pending ? <LoaderCircle aria-hidden="true" className="animate-spin" /> : <Play aria-hidden="true" />}

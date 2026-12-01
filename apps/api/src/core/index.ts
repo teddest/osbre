@@ -1,4 +1,4 @@
-export { evaluate } from "./evaluator.js";
+export { evaluate, EvaluationRuntimeError, QueryValidationError } from "./evaluator.js";
 export {
   assertValidRuleDefinition,
   compileDecisionTable,
@@ -21,6 +21,11 @@ export type {
   EvaluationMetrics,
   EvaluationRequest,
   EvaluationResult,
+  InferFactAction,
+  QueryRequest,
+  QueryResult,
+  QueryRow,
+  RuleQuery,
   Fact,
   FactPattern,
   JsonObject,

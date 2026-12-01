@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { evaluate, validateRuleSet, type Fact } from "../src/core/index.js";
+import { evaluate, validateRuleSet, type Fact, type QueryRequest } from "../src/core/index.js";
 import { demoRulesets } from "../src/db/demo-rules.js";
 
 const byKey = new Map(demoRulesets.map((ruleset) => [ruleset.key, ruleset]));
 
-function evaluateDemo(key: string, facts: Fact | Fact[]) {
+function evaluateDemo(key: string, facts: Fact | Fact[], queries: QueryRequest[] = []) {
   const ruleset = byKey.get(key);
   assert.ok(ruleset, `Expected demo ruleset '${key}'`);
   assert.deepEqual(validateRuleSet(ruleset.definition), [], `${key} should pass AST validation`);
@@ -14,6 +14,7 @@ function evaluateDemo(key: string, facts: Fact | Fact[]) {
     evaluationId: `test-${key}`,
     ruleset: ruleset.definition,
     facts: Array.isArray(facts) ? facts : [facts],
+    queries,
   });
 }
 
@@ -27,9 +28,11 @@ test("demo pricing rules return tier-specific discounts", () => {
     id: "customer-1",
     type: "customer",
     data: { id: "customer-1", tier: "gold" },
-  });
+  }, [{ name: "discountEntitlementsByCustomer", parameters: { customerId: "customer-1" } }]);
   assert.equal(result.commands[0]?.type, "applyDiscount");
   assert.equal(result.commands[0]?.payload.percentage, 15);
+  assert.equal(result.metrics.inferredFactCount, 1);
+  assert.equal(result.queryResults[0]?.rows[0]?.bindings.discount?.data.percentage, 15);
 });
 
 test("demo shipping rules distinguish eligible and ineligible subtotals", () => {
@@ -37,7 +40,7 @@ test("demo shipping rules distinguish eligible and ineligible subtotals", () => 
     id: "order-free",
     type: "order",
     data: { id: "order-free", subtotal: 75 },
-  });
+  }, [{ name: "shippingQuoteByOrder", parameters: { orderId: "order-free" } }]);
   const paidShipping = evaluateDemo("order-shipping", {
     id: "order-paid",
     type: "order",
@@ -45,6 +48,8 @@ test("demo shipping rules distinguish eligible and ineligible subtotals", () => 
   });
   assert.equal(freeShipping.commands[0]?.type, "setShippingRate");
   assert.equal(freeShipping.commands[0]?.payload.amount, 0);
+  assert.equal(freeShipping.metrics.inferredFactCount, 1);
+  assert.equal(freeShipping.queryResults[0]?.rows[0]?.bindings.quote?.data.amount, 0);
   assert.equal(paidShipping.commands[0]?.payload.amount, 7.95);
 });
 
@@ -53,7 +58,7 @@ test("demo expense rules route each approval band correctly", () => {
     id: "expense-small",
     type: "expense",
     data: { id: "expense-small", amount: 999 },
-  });
+  }, [{ name: "expenseRouteById", parameters: { expenseId: "expense-small" } }]);
   const manager = evaluateDemo("expense-approval", {
     id: "expense-manager",
     type: "expense",
@@ -65,15 +70,18 @@ test("demo expense rules route each approval band correctly", () => {
     data: { id: "expense-executive", amount: 5000 },
   });
   assert.equal(small.commands[0]?.type, "approveExpense");
+  assert.equal(small.queryResults[0]?.rows[0]?.bindings.route?.data.outcome, "approved");
   assert.equal(manager.commands[0]?.payload.approverRole, "manager");
   assert.equal(executive.commands[0]?.payload.approverRole, "executive");
 });
 
 test("complex fulfillment seed joins facts, derives a dispatch, and handles invalid input", async () => {
   const validFacts = await readExample("order-fulfillment", "valid");
-  const valid = evaluateDemo("order-fulfillment", validFacts);
+  const valid = evaluateDemo("order-fulfillment", validFacts, [{ name: "priorityFulfillmentByOrder", parameters: { orderId: "order-1001" } }]);
   assert.equal(valid.metrics.firedRuleCount, 2);
-  assert.equal(valid.metrics.derivedFactCount, 1);
+  assert.equal(valid.metrics.derivedFactCount, 0);
+  assert.equal(valid.metrics.inferredFactCount, 1);
+  assert.equal(valid.queryResults[0]?.rows.length, 1);
   assert.deepEqual(valid.commands[0], {
     type: "dispatchOrder",
     payload: {
@@ -83,7 +91,7 @@ test("complex fulfillment seed joins facts, derives a dispatch, and handles inva
       serviceLevel: "priority",
     },
     ruleId: "dispatch-priority-fulfillment",
-    factIds: ["prepare-priority-fulfillment:derived:1"],
+    factIds: [valid.facts.find((fact) => fact.type === "priority-fulfillment-ready")!.id],
   });
 
   const invalid = evaluateDemo("order-fulfillment", await readExample("order-fulfillment", "invalid"));
@@ -106,8 +114,9 @@ test("complex fulfillment seed joins facts, derives a dispatch, and handles inva
 
 test("loan underwriting applies a prioritized multi-stage decision tree", async () => {
   const validFacts = await readExample("loan-underwriting", "valid");
-  const approved = evaluateDemo("loan-underwriting", validFacts);
+  const approved = evaluateDemo("loan-underwriting", validFacts, [{ name: "underwritingDecisionByApplication", parameters: { applicationId: "application-10" } }]);
   assert.equal(approved.metrics.firedRuleCount, 2);
+  assert.equal(approved.queryResults[0]?.rows[0]?.bindings.decision?.data.outcome, "approved");
   assert.equal(approved.metrics.derivedFactCount, 1);
   assert.deepEqual(approved.commands[0], {
     type: "issueLoanOffer",

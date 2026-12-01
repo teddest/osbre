@@ -275,6 +275,28 @@ test("redacts configured sensitive keys from returned and persisted evaluations 
   assert.equal(active.status, "active");
 });
 
+test("persists query requests and redacts query result facts at the evaluation boundary", async () => {
+  const persistence = new MemoryPersistence();
+  const rulesets = new RulesetService(persistence);
+  const evaluations = new EvaluationService(persistence, persistence, new Set(["email"]));
+  const queryDefinition = {
+    ...definition,
+    queries: [{ name: "customers", parameters: [], when: [{ type: "customer", binding: "customer" }] }],
+  };
+  const draft = await rulesets.createDraft(tenantId, { key: "query-test", name: "Query test", definition: queryDefinition });
+  const published = await rulesets.publishVersion(tenantId, draft.id);
+  await rulesets.activateVersion(tenantId, published.id);
+  const result = await evaluations.evaluate({
+    tenantId, rulesetId: draft.rulesetId,
+    facts: [{ id: "customer-query", type: "customer", data: { email: "private@example.com" } }],
+    queries: [{ name: "customers" }],
+  });
+  const row = result.queryResults[0]?.rows[0];
+  assert.equal(row?.bindings.customer?.data.email, "[REDACTED]");
+  const stored = await evaluations.findEvaluation(tenantId, result.evaluationId);
+  assert.equal(stored.result?.queryResults[0]?.rows[0]?.bindings.customer?.data.email, "[REDACTED]");
+});
+
 test("previews an unsaved ruleset without storing an evaluation", async () => {
   const persistence = new MemoryPersistence();
   const evaluations = new EvaluationService(persistence, persistence);
