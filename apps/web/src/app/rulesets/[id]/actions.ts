@@ -32,6 +32,11 @@ export interface DeleteRulesetState {
   message?: string;
 }
 
+export interface RenameRulesetState {
+  status: "idle" | "error";
+  message?: string;
+}
+
 const validateMutation = `
   mutation ValidateRuleset($definition: JSON!) {
     validateRuleset(definition: $definition) { valid issues { path code message } }
@@ -61,6 +66,12 @@ const updateMutation = `
 const deleteRulesetMutation = `
   mutation DeleteRuleset($rulesetId: ID!) {
     deleteRuleset(rulesetId: $rulesetId)
+  }
+`;
+
+const renameRulesetMutation = `
+  mutation RenameRuleset($rulesetId: ID!, $name: String!) {
+    renameRuleset(rulesetId: $rulesetId, name: $name)
   }
 `;
 
@@ -150,6 +161,33 @@ export async function previewDraft(
       queryResults: [],
     };
   }
+}
+
+export async function renameRuleset(
+  rulesetId: string,
+  _previousState: RenameRulesetState,
+  formData: FormData,
+): Promise<RenameRulesetState> {
+  const nameValue = String(formData.get("name") ?? "").trim();
+  if (!nameValue || nameValue.length > 160) {
+    return { status: "error", message: "Enter a display name from 1 to 160 characters." };
+  }
+
+  const { session } = await requireWebSession();
+  try {
+    await requestGraphQL<{ renameRuleset: boolean }>(session, renameRulesetMutation, { rulesetId, name: nameValue });
+  } catch (error) {
+    if (error instanceof GraphQLRequestError) {
+      if (error.code === "FORBIDDEN") return { status: "error", message: "You do not have permission to rename rulesets." };
+      if (error.code === "RULESET_NAME_CONFLICT") return { status: "error", message: "Another ruleset in this tenant already uses that display name." };
+      if (error.code === "RULESET_NOT_FOUND") return { status: "error", message: "This ruleset is no longer available." };
+    }
+    return { status: "error", message: "Could not rename this ruleset. Check your connection and try again." };
+  }
+
+  revalidatePath("/rulesets");
+  revalidatePath(`/rulesets/${rulesetId}`);
+  redirect(`/rulesets/${rulesetId}?renamed=1`);
 }
 
 export async function deleteRuleset(

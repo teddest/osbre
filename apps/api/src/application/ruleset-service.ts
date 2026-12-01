@@ -18,6 +18,18 @@ export class RulesetService {
     return this.store.findRuleset(tenantId, rulesetId);
   }
 
+  async renameRuleset(tenantId: string, rulesetId: string, name: string, actor?: AuditActor): Promise<void> {
+    const normalizedName = name.trim();
+    if (!normalizedName || normalizedName.length > 160) {
+      throw new ApplicationError("INVALID_RULESET_NAME", "Enter a display name from 1 to 160 characters.");
+    }
+    const result = await this.store.renameRuleset(tenantId, rulesetId, normalizedName, actor);
+    if (result === "notFound") throw new ApplicationError("RULESET_NOT_FOUND", `Ruleset '${rulesetId}' was not found`);
+    if (result === "nameConflict") {
+      throw new ApplicationError("RULESET_NAME_CONFLICT", `Another ruleset in this tenant is already named '${normalizedName}'.`);
+    }
+  }
+
   async deleteRuleset(tenantId: string, rulesetId: string, actor?: AuditActor): Promise<void> {
     const result = await this.store.deleteRuleset(tenantId, rulesetId, actor);
     if (result === "notFound") throw new ApplicationError("RULESET_NOT_FOUND", `Ruleset '${rulesetId}' was not found`);

@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { expect, test } from "@playwright/test";
 
-test("signs in, evaluates loan underwriting facts, and reads the persisted trace", async ({ page }) => {
+async function signIn(page: import("@playwright/test").Page): Promise<void> {
   const username = process.env.E2E_USERNAME;
   const password = process.env.E2E_PASSWORD;
   expect(username, "Set E2E_USERNAME to a local Keycloak test account").toBeTruthy();
@@ -11,13 +11,15 @@ test("signs in, evaluates loan underwriting facts, and reads the persisted trace
   await page.goto("/");
   await expect(page).toHaveURL(/\/sign-in$/);
   await page.getByRole("link", { name: /continue to sign in/i }).click();
-
-  // Fail before entering credentials if local test configuration points at another identity provider.
   await expect(page).toHaveURL(/http:\/\/localhost:8080\/realms\/osbre\//);
   await page.locator("#username").fill(username!);
   await page.locator("#password").fill(password!);
   await page.locator("#kc-login").click();
   await expect(page).toHaveURL("http://localhost:3000/");
+}
+
+test("signs in, evaluates loan underwriting facts, and reads the persisted trace", async ({ page }) => {
+  await signIn(page);
 
   await page.goto("/evaluations");
   await expect(page.getByRole("heading", { name: "Evaluate rules" })).toBeVisible();
@@ -57,18 +59,51 @@ test("signs in, evaluates loan underwriting facts, and reads the persisted trace
   const invalidEvaluationId = await readEvaluationId(page);
   await expectPersistedEvaluation(page, invalidEvaluationId, 0);
 
+  await page.getByRole("combobox", { name: "Ruleset version" }).click();
+  await page.getByRole("option", { name: /HCP education omnichannel recommendation/i }).click();
+  const hcpFacts = JSON.parse(await readFile(resolve(process.cwd(), "../../examples/hcp-education-omnichannel/facts.json"), "utf8")) as unknown[];
+  const suppressedHcpFacts = JSON.parse(await readFile(resolve(process.cwd(), "../../examples/hcp-education-omnichannel/suppressed-facts.json"), "utf8")) as unknown[];
+  const queryRequests = [{ name: "recommendationsForProfessional", parameters: { professionalId: "professional-42" } }];
+  const queryInput = page.getByRole("textbox", { name: /Requested queries/ });
+  await factsInput.fill(JSON.stringify(hcpFacts, null, 2));
+  await queryInput.fill(JSON.stringify(queryRequests, null, 2));
+  await page.getByRole("button", { name: "Run evaluation" }).click();
+  await expect(resultPanel).toContainText("queueProfessionalEducationRecommendation");
+  await expect(resultPanel).toContainText("professional-42");
+  const hcpEvaluationId = await readEvaluationId(page);
+  await expectPersistedEvaluation(page, hcpEvaluationId, 1);
+
+  await factsInput.fill(JSON.stringify(suppressedHcpFacts, null, 2));
+  await page.getByRole("button", { name: "Run evaluation" }).click();
+  await expect(resultPanel).toContainText("No commands were emitted for these facts.");
+  await expect(resultPanel).toContainText('"rows": []');
+  const suppressedEvaluationId = await readEvaluationId(page);
+  await expectPersistedEvaluation(page, suppressedEvaluationId, 0);
+
   const tableKey = `decision-table-${Date.now()}`;
   const tableName = `Decision Table ${tableKey}`;
   await page.goto("/rulesets/new");
   await page.getByLabel("Key").fill(tableKey);
-  await page.getByLabel("Name").fill(tableName);
-  await page.getByRole("button", { name: "Use decision table starter" }).click();
-  await expect(page.getByLabel("JSON definition")).toHaveValue(/"kind": "decisionTable"/);
+  await page.getByRole("textbox", { name: "Name", exact: true }).fill(tableName);
+  const shippingTable = await readFile(resolve(process.cwd(), "../../examples/decision-tables/shipping-rates/decision-table.json"), "utf8");
+  await page.getByLabel("Import decision table file").setInputFiles({
+    name: "shipping-rates.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(shippingTable),
+  });
+  await expect(page.getByText(/Native decision table loaded/)).toBeVisible();
+  await expect(page.getByText("north-free-shipping", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Preview JSON" }).click();
+  const newTablePreview = page.getByRole("dialog", { name: "Ruleset JSON preview" });
+  await expect(newTablePreview).toContainText('"kind": "decisionTable"');
+  await newTablePreview.getByRole("button", { name: "Close" }).click();
+  await page.getByRole("button", { name: "Validate rules" }).click();
+  await expect(page.getByText("Definition is valid. You can now create the draft.")).toBeVisible();
   await page.getByRole("button", { name: "Create draft" }).click();
   await expect(page).toHaveURL(/\/rulesets\?created=1$/);
   await page.getByRole("link", { name: tableName, exact: true }).click();
 
-  await expect(page.getByRole("heading", { name: "Decision table", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Input columns", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Review JSON" }).click();
   const tableJsonDialog = page.getByRole("dialog", { name: "Review decision table JSON" });
   await expect(tableJsonDialog).toContainText('"kind": "decisionTable"');
@@ -135,7 +170,7 @@ test("signs in, evaluates loan underwriting facts, and reads the persisted trace
   await page.getByRole("textbox", { name: "Row 1 command type" }).fill("freeShippingUpdated");
   await page.getByRole("button", { name: "Preview table" }).click();
   await expect(page.getByText("freeShippingUpdated", { exact: true })).toBeVisible();
-  await expect(page.getByText(/"orderId": "sample-fact"/)).toBeVisible();
+  await expect(page.getByText(/"orderId": "sample-fact"/).first()).toBeVisible();
   await page.getByRole("button", { name: "Save draft" }).click();
   await expect(page.getByRole("button", { name: "Publish draft" })).toBeEnabled();
   await page.getByRole("button", { name: "Publish draft" }).click();
@@ -156,10 +191,11 @@ test("signs in, evaluates loan underwriting facts, and reads the persisted trace
   await page.getByRole("combobox", { name: "Ruleset version" }).click();
   await page.getByRole("option", { name: new RegExp(tableName) }).click();
   await page.getByRole("textbox", { name: /Input facts/ }).fill(JSON.stringify([
-    { id: "decision-table-order", type: "order", data: { id: "decision-table-order", subtotal: 90 } },
+    { id: "decision-table-order", type: "order", data: { id: "decision-table-order", region: "north", subtotal: 90 } },
   ], null, 2));
   await page.getByRole("button", { name: "Run evaluation" }).click();
-  await expect(page.getByText("freeShippingUpdated", { exact: true })).toBeVisible();
+  const tableEvaluationResult = page.locator('[data-slot="card"]').filter({ has: page.getByText("Evaluation result", { exact: true }) });
+  await expect(tableEvaluationResult.locator("pre").filter({ hasText: "freeShippingUpdated" }).first()).toBeVisible();
 });
 
 async function readEvaluationId(page: import("@playwright/test").Page): Promise<string> {

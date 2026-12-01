@@ -10,6 +10,7 @@ import { requestGraphQL } from "@/lib/api/graphql";
 import { RuleEditor } from "./rule-editor";
 import { DecisionTableExportButtons } from "./decision-table-export";
 import { DeleteRulesetButton } from "./delete-ruleset-button";
+import { RenameRulesetButton } from "./rename-ruleset-button";
 
 interface RulesetVersion {
   id: string;
@@ -94,6 +95,7 @@ export default async function RulesetDetailsPage({
                   {ruleset.description && <p className="max-w-3xl text-osbre-body text-muted-foreground">{ruleset.description}</p>}
                 </div>
                 <div className="flex flex-wrap items-center gap-osbre-sm">
+                  <RenameRulesetButton rulesetId={ruleset.id} currentName={ruleset.name} rulesetKey={ruleset.key} />
                   <DeleteRulesetButton rulesetId={ruleset.id} rulesetName={ruleset.name} />
                   <Link className={buttonVariants({ variant: "outline" })} href="/rulesets">
                     Ruleset library <ArrowRight aria-hidden="true" />

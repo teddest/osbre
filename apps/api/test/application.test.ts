@@ -30,6 +30,14 @@ class MemoryPersistence implements RulePersistence {
   }
 
   async findRuleset(tenantId: string, rulesetId: string) { const value = this.rulesets.get(rulesetId); return value?.tenantId === tenantId ? value : null; }
+  async renameRuleset(tenantId: string, rulesetId: string, name: string, actor?: { issuer: string; subject: string }) {
+    const current = await this.findRuleset(tenantId, rulesetId);
+    if (!current) return "notFound" as const;
+    if ([...this.rulesets.values()].some((item) => item.tenantId === tenantId && item.id !== rulesetId && item.name.toLowerCase() === name.toLowerCase())) return "nameConflict" as const;
+    this.rulesets.set(rulesetId, { ...current, name });
+    this.audits.push({ eventType: "rulesetRenamed", subjectId: rulesetId, ...(actor ? { actor } : {}) });
+    return "renamed" as const;
+  }
   async deleteRuleset(tenantId: string, rulesetId: string, actor?: { issuer: string; subject: string }) {
     const ruleset = await this.findRuleset(tenantId, rulesetId);
     if (!ruleset) return "notFound" as const;
@@ -222,6 +230,29 @@ test("isolates rulesets, versions, and evaluation records by tenant", async () =
     () => evaluations.findEvaluation("tenant-b", "tenant-eval"),
     (error: unknown) => error instanceof ApplicationError && error.code === "EVALUATION_NOT_FOUND",
   );
+});
+
+test("renames rulesets without changing their stable key and rejects conflicting names", async () => {
+  const persistence = new MemoryPersistence();
+  const service = new RulesetService(persistence);
+  const target = await service.createDraft(tenantId, { key: "pricing", name: "Pricing draft", definition });
+  const other = await service.createDraft(tenantId, { key: "shipping", name: "Shipping rules", definition });
+  const actor = { issuer: "https://identity.example", subject: "renamer" };
+
+  await service.renameRuleset(tenantId, target.rulesetId, "Customer pricing", actor);
+  const renamed = await service.findRuleset(tenantId, target.rulesetId);
+  assert.equal(renamed?.name, "Customer pricing");
+  assert.equal(renamed?.key, "pricing");
+  assert.equal(persistence.audits.at(-1)?.eventType, "rulesetRenamed");
+  await assert.rejects(
+    () => service.renameRuleset(tenantId, target.rulesetId, "SHIPPING RULES"),
+    (error: unknown) => error instanceof ApplicationError && error.code === "RULESET_NAME_CONFLICT",
+  );
+  await assert.rejects(
+    () => service.renameRuleset(tenantId, target.rulesetId, "  "),
+    (error: unknown) => error instanceof ApplicationError && error.code === "INVALID_RULESET_NAME",
+  );
+  assert.equal((await service.findRuleset(tenantId, other.rulesetId))?.name, "Shipping rules");
 });
 
 test("deletes unused rulesets but keeps rulesets with evaluation history", async () => {

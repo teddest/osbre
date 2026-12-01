@@ -1,6 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
 const reuseExistingServer = !process.env.CI;
+const apiOrigin = process.env.PLAYWRIGHT_API_URL ?? "http://localhost:5000";
 
 export default defineConfig({
   testDir: "./e2e",
@@ -18,7 +19,7 @@ export default defineConfig({
   webServer: [
     {
       command: "pnpm --filter @osbre/api dev",
-      url: "http://localhost:5000/livez",
+      url: new URL("/livez", apiOrigin).toString(),
       reuseExistingServer,
       timeout: 120_000,
     },

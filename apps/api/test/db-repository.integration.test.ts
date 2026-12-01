@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
-import { EvaluationService, RulesetService } from "../src/application/index.js";
+import { and, eq, inArray, or } from "drizzle-orm";
+import { ApplicationError, EvaluationService, RulesetService } from "../src/application/index.js";
 import { createDatabase } from "../src/db/client.js";
 import { DrizzleRulePersistence } from "../src/db/repository.js";
 import { auditEvents, evaluations, rulesets, tenants } from "../src/db/schema.js";
@@ -22,6 +22,87 @@ const definition = {
 const databaseAvailable = Boolean(process.env.DATABASE_URL);
 const tenantId = "local";
 const otherTenantId = `integration-${randomUUID()}`;
+
+test("Drizzle persistence renames display names and rejects case-insensitive conflicts", { skip: !databaseAvailable }, async () => {
+  const database = createDatabase();
+  const persistence = new DrizzleRulePersistence(database.db);
+  const service = new RulesetService(persistence);
+  const suffix = randomUUID();
+  const target = await service.createDraft(tenantId, { key: `rename-target-${suffix}`, name: `Original ${suffix}`, definition });
+  const conflict = await service.createDraft(tenantId, { key: `rename-conflict-${suffix}`, name: `Conflict ${suffix}`, definition });
+  const originalKey = (await persistence.findRuleset(tenantId, target.rulesetId))?.key;
+  try {
+    await service.renameRuleset(tenantId, target.rulesetId, `Renamed ${suffix}`);
+    const renamed = await persistence.findRuleset(tenantId, target.rulesetId);
+    assert.equal(renamed?.name, `Renamed ${suffix}`);
+    assert.equal(renamed?.key, originalKey);
+    await assert.rejects(
+      () => service.renameRuleset(tenantId, target.rulesetId, `CONFLICT ${suffix}`),
+      (error: unknown) => error instanceof ApplicationError && error.code === "RULESET_NAME_CONFLICT",
+    );
+  } finally {
+    await database.db.delete(auditEvents).where(and(eq(auditEvents.tenantId, tenantId), or(eq(auditEvents.rulesetId, target.rulesetId), eq(auditEvents.rulesetId, conflict.rulesetId))));
+    await database.db.delete(rulesets).where(and(eq(rulesets.tenantId, tenantId), inArray(rulesets.id, [target.rulesetId, conflict.rulesetId])));
+    await database.sql.end({ timeout: 5 });
+  }
+});
+
+test("Drizzle persistence deletes unused rulesets and protects saved evaluation history", { skip: !databaseAvailable }, async () => {
+  const database = createDatabase();
+  const persistence = new DrizzleRulePersistence(database.db);
+  const rulesetsService = new RulesetService(persistence);
+  const evaluationsService = new EvaluationService(persistence, persistence);
+  const unusedKey = `delete-unused-${randomUUID()}`;
+  const usedKey = `delete-used-${randomUUID()}`;
+  let unusedRulesetId: string | undefined;
+  let unusedVersionId: string | undefined;
+  let usedRulesetId: string | undefined;
+  let usedVersionId: string | undefined;
+  let evaluationId: string | undefined;
+
+  try {
+    const unusedDraft = await rulesetsService.createDraft(tenantId, { key: unusedKey, name: unusedKey, definition });
+    unusedRulesetId = unusedDraft.rulesetId;
+    unusedVersionId = unusedDraft.id;
+    await rulesetsService.deleteRuleset(tenantId, unusedRulesetId);
+    assert.equal(await persistence.findRuleset(tenantId, unusedRulesetId), null);
+    assert.equal(await persistence.findVersion(tenantId, unusedVersionId), null);
+    const [deletionEvent] = await database.db.select().from(auditEvents).where(and(
+      eq(auditEvents.tenantId, tenantId),
+      eq(auditEvents.eventType, "rulesetDeleted"),
+      eq(auditEvents.subjectId, unusedRulesetId),
+    ));
+    assert.equal(deletionEvent?.rulesetId, null);
+
+    const usedDraft = await rulesetsService.createDraft(tenantId, { key: usedKey, name: usedKey, definition });
+    usedRulesetId = usedDraft.rulesetId;
+    usedVersionId = usedDraft.id;
+    const published = await rulesetsService.publishVersion(tenantId, usedDraft.id);
+    const active = await rulesetsService.activateVersion(tenantId, published.id);
+    evaluationId = randomUUID();
+    await evaluationsService.evaluate({ tenantId, rulesetId: usedDraft.rulesetId, versionId: active.id, evaluationId, facts: [{ id: "delete-check", type: "customer", data: { id: "delete-check" } }] });
+    await assert.rejects(
+      () => rulesetsService.deleteRuleset(tenantId, usedDraft.rulesetId),
+      (error: unknown) => error instanceof ApplicationError && error.code === "RULESET_HAS_EVALUATIONS",
+    );
+    assert.equal((await persistence.findEvaluation(tenantId, evaluationId))?.status, "completed");
+    assert.ok(await persistence.findRuleset(tenantId, usedDraft.rulesetId));
+  } finally {
+    const versionIds = [unusedVersionId, usedVersionId].filter((id): id is string => id !== undefined);
+    if (versionIds.length > 0) {
+      await database.db.delete(evaluations).where(and(eq(evaluations.tenantId, tenantId), inArray(evaluations.rulesetVersionId, versionIds)));
+    }
+    const rulesetIds = [unusedRulesetId, usedRulesetId].filter((id): id is string => id !== undefined);
+    if (rulesetIds.length > 0) {
+      await database.db.delete(auditEvents).where(and(eq(auditEvents.tenantId, tenantId), or(
+        inArray(auditEvents.rulesetId, rulesetIds),
+        inArray(auditEvents.subjectId, [...rulesetIds, ...versionIds]),
+      )));
+      await database.db.delete(rulesets).where(and(eq(rulesets.tenantId, tenantId), inArray(rulesets.id, rulesetIds)));
+    }
+    await database.sql.end({ timeout: 5 });
+  }
+});
 
 test("Drizzle persistence commits lifecycle changes and audit events atomically", { skip: !databaseAvailable }, async () => {
   const database = createDatabase();

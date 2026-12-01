@@ -1,4 +1,4 @@
-import { and, count, desc, eq, ilike, inArray, lt, or } from "drizzle-orm";
+import { and, count, desc, eq, ilike, inArray, lt, ne, or, sql } from "drizzle-orm";
 import type { EvaluationResult } from "../core/index.js";
 import type {
   AuditActor,
@@ -96,6 +96,43 @@ export class DrizzleRulePersistence implements RulePersistence, RulesetStore, Ev
     const [value] = await this.database.select().from(rulesets)
       .where(and(eq(rulesets.tenantId, tenantId), eq(rulesets.id, rulesetId))).limit(1);
     return value === undefined ? null : mapRuleset(value);
+  }
+
+  async renameRuleset(tenantId: string, rulesetId: string, name: string, actor?: AuditActor): Promise<"renamed" | "notFound" | "nameConflict"> {
+    return this.database.transaction(async (tx) => {
+      const [current] = await tx.select({ id: rulesets.id, name: rulesets.name })
+        .from(rulesets)
+        .where(and(eq(rulesets.tenantId, tenantId), eq(rulesets.id, rulesetId)))
+        .limit(1);
+      if (current === undefined) return "notFound";
+
+      const [conflict] = await tx.select({ id: rulesets.id })
+        .from(rulesets)
+        .where(and(
+          eq(rulesets.tenantId, tenantId),
+          sql`lower(${rulesets.name}) = ${name.toLowerCase()}`,
+          ne(rulesets.id, rulesetId),
+        ))
+        .limit(1);
+      if (conflict !== undefined) return "nameConflict";
+
+      const [updated] = await tx.update(rulesets)
+        .set({ name, updatedAt: new Date() })
+        .where(and(eq(rulesets.tenantId, tenantId), eq(rulesets.id, rulesetId)))
+        .returning({ id: rulesets.id });
+      if (updated === undefined) return "notFound";
+
+      await tx.insert(auditEvents).values(auditValues({
+        tenantId,
+        rulesetId,
+        eventType: "rulesetRenamed",
+        subjectType: "ruleset",
+        subjectId: rulesetId,
+        actor,
+        details: { oldName: current.name, newName: name },
+      }));
+      return "renamed";
+    });
   }
 
   async deleteRuleset(tenantId: string, rulesetId: string, actor?: AuditActor): Promise<"deleted" | "notFound" | "hasEvaluations"> {

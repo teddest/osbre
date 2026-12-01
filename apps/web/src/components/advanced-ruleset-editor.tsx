@@ -92,21 +92,21 @@ function record(value: unknown): RecordValue {
   return isRecord(value) ? value : {};
 }
 
-function defaultExpression(): RecordValue {
-  return { kind: "path", binding: "fact", path: "field" };
+function defaultExpression(binding = "fact"): RecordValue {
+  return { kind: "path", binding, path: "field" };
 }
 
-function defaultCondition(): RecordValue {
+function defaultCondition(binding = "fact"): RecordValue {
   return {
     kind: "compare",
     operator: "equals",
-    left: defaultExpression(),
+    left: defaultExpression(binding),
     right: { kind: "literal", value: "value" },
   };
 }
 
-function defaultPattern(index: number): RecordValue {
-  return { type: "fact", binding: index === 0 ? "fact" : `fact${index + 1}` };
+function defaultPattern(index: number, binding?: string): RecordValue {
+  return { type: "fact", binding: binding ?? (index === 0 ? "fact" : `fact${index + 1}`) };
 }
 
 function defaultRule(index: number): RecordValue {
@@ -421,7 +421,7 @@ function FactPatternEditor({
         {onRemove && <Button aria-label={`Remove fact pattern ${index + 1}`} onClick={onRemove} type="button" variant="ghost" size="sm"><Trash2 aria-hidden="true" /> Remove</Button>}
       </div>
       {where === undefined ? (
-        <Button onClick={() => onChange({ ...pattern, where: defaultCondition() })} type="button" variant="outline" size="sm"><Plus aria-hidden="true" /> Add pattern condition</Button>
+        <Button onClick={() => onChange({ ...pattern, where: defaultCondition(typeof pattern.binding === "string" ? pattern.binding : "fact") })} type="button" variant="outline" size="sm"><Plus aria-hidden="true" /> Add pattern condition</Button>
       ) : (
         <div className="space-y-osbre-xs border-l border-border pl-osbre-md">
           <div className="flex items-center justify-between gap-osbre-xs">
@@ -432,7 +432,7 @@ function FactPatternEditor({
               onChange(next);
             }} type="button" variant="ghost" size="sm">Remove condition</Button>
           </div>
-          <ConditionEditor editorId={`${editorId}-where`} value={where} mode={mode} onChange={(condition) => onChange({ ...pattern, where: condition })} onJsonValidityChange={onJsonValidityChange} />
+          <ConditionEditor editorId={`${editorId}-where`} value={where} mode={mode} defaultBinding={typeof pattern.binding === "string" ? pattern.binding : "fact"} onChange={(condition) => onChange({ ...pattern, where: condition })} onJsonValidityChange={onJsonValidityChange} />
         </div>
       )}
     </section>
@@ -478,12 +478,14 @@ function ConditionEditor({
   editorId,
   value,
   mode,
+  defaultBinding,
   onChange,
   onJsonValidityChange,
 }: {
   editorId: string;
   value: unknown;
   mode: ConditionMode;
+  defaultBinding: string;
   onChange: (value: RecordValue) => void;
   onJsonValidityChange: JsonValidityReporter;
 }) {
@@ -493,9 +495,9 @@ function ConditionEditor({
 
   function setKind(nextKind: string) {
     if (nextKind === "all" || nextKind === "any") onChange({ kind: nextKind, conditions: [] });
-    else if (nextKind === "not") onChange({ kind: nextKind, condition: defaultCondition() });
-    else if (nextKind === "exists" || nextKind === "notExists") onChange({ kind: nextKind, pattern: defaultPattern(0) });
-    else onChange(defaultCondition());
+    else if (nextKind === "not") onChange({ kind: nextKind, condition: defaultCondition(defaultBinding) });
+    else if (nextKind === "exists" || nextKind === "notExists") onChange({ kind: nextKind, pattern: defaultPattern(0, "matchingFact") });
+    else onChange(defaultCondition(defaultBinding));
   }
 
   return (
@@ -523,15 +525,15 @@ function ConditionEditor({
           {children.map((child, index) => (
             <div className="space-y-osbre-xs" key={index}>
               <div className="flex justify-end"><Button onClick={() => onChange({ ...condition, conditions: children.filter((_, childIndex) => childIndex !== index) })} type="button" variant="ghost" size="sm"><Trash2 aria-hidden="true" /> Remove condition</Button></div>
-              <ConditionEditor editorId={`${editorId}-condition-${index}`} value={child} mode={mode} onChange={(next) => onChange({ ...condition, conditions: children.map((item, childIndex) => childIndex === index ? next : record(item)) })} onJsonValidityChange={onJsonValidityChange} />
+              <ConditionEditor editorId={`${editorId}-condition-${index}`} value={child} mode={mode} defaultBinding={defaultBinding} onChange={(next) => onChange({ ...condition, conditions: children.map((item, childIndex) => childIndex === index ? next : record(item)) })} onJsonValidityChange={onJsonValidityChange} />
             </div>
           ))}
-          <Button onClick={() => onChange({ ...condition, conditions: [...children as RecordValue[], defaultCondition()] })} type="button" variant="outline" size="sm"><Plus aria-hidden="true" /> Add condition</Button>
+          <Button onClick={() => onChange({ ...condition, conditions: [...children as RecordValue[], defaultCondition(defaultBinding)] })} type="button" variant="outline" size="sm"><Plus aria-hidden="true" /> Add condition</Button>
         </div>
       )}
 
       {kind === "not" && (
-        <ConditionEditor editorId={`${editorId}-not`} value={condition.condition} mode={mode} onChange={(child) => onChange({ ...condition, condition: child })} onJsonValidityChange={onJsonValidityChange} />
+        <ConditionEditor editorId={`${editorId}-not`} value={condition.condition} mode={mode} defaultBinding={defaultBinding} onChange={(child) => onChange({ ...condition, condition: child })} onJsonValidityChange={onJsonValidityChange} />
       )}
 
       {(kind === "exists" || kind === "notExists") && (
@@ -668,6 +670,8 @@ export function AdvancedRulesetEditor({
           const rule = record(ruleValue);
           const when = Array.isArray(rule.when) ? rule.when : [];
           const actions = Array.isArray(rule.actions) ? rule.actions : [];
+          const firstPattern = record(when[0]);
+          const defaultBinding = typeof firstPattern.binding === "string" ? firstPattern.binding : "fact";
           return (
             <article className="space-y-osbre-md rounded-card border border-border bg-background p-osbre-md md:p-osbre-lg" key={ruleIndex}>
               <header className="flex flex-wrap items-end gap-osbre-sm">
@@ -695,10 +699,10 @@ export function AdvancedRulesetEditor({
                 <div className="flex flex-wrap items-center justify-between gap-osbre-xs">
                   <h4 className="text-osbre-small font-semibold uppercase tracking-wide text-foreground">Rule condition</h4>
                   {rule.condition === undefined
-                    ? <Button onClick={() => updateRules(rules.map((item, index) => index === ruleIndex ? { ...rule, condition: defaultCondition() } : record(item)))} type="button" variant="outline" size="sm"><Plus aria-hidden="true" /> Add condition</Button>
+                    ? <Button onClick={() => updateRules(rules.map((item, index) => index === ruleIndex ? { ...rule, condition: defaultCondition(defaultBinding) } : record(item)))} type="button" variant="outline" size="sm"><Plus aria-hidden="true" /> Add condition</Button>
                     : <Button onClick={() => { const next = { ...rule }; delete next.condition; updateRules(rules.map((item, index) => index === ruleIndex ? next : record(item))); }} type="button" variant="ghost" size="sm">Remove condition</Button>}
                 </div>
-                {rule.condition !== undefined && <ConditionEditor editorId={`rule-${ruleIndex}-condition`} value={rule.condition} mode="rule" onChange={(condition) => updateRules(rules.map((item, index) => index === ruleIndex ? { ...rule, condition } : record(item)))} onJsonValidityChange={reportJsonValidity} />}
+                {rule.condition !== undefined && <ConditionEditor editorId={`rule-${ruleIndex}-condition`} value={rule.condition} mode="rule" defaultBinding={defaultBinding} onChange={(condition) => updateRules(rules.map((item, index) => index === ruleIndex ? { ...rule, condition } : record(item)))} onJsonValidityChange={reportJsonValidity} />}
               </section>
 
               <section className="space-y-osbre-sm">
@@ -735,6 +739,8 @@ export function AdvancedRulesetEditor({
           const query = record(queryValue);
           const parameters = Array.isArray(query.parameters) ? query.parameters.filter((item): item is string => typeof item === "string") : [];
           const when = Array.isArray(query.when) ? query.when : [];
+          const firstPattern = record(when[0]);
+          const defaultBinding = typeof firstPattern.binding === "string" ? firstPattern.binding : "fact";
           return (
             <article className="space-y-osbre-md rounded-card border border-border bg-background p-osbre-md md:p-osbre-lg" key={queryIndex}>
               <header className="flex flex-wrap items-end gap-osbre-sm">
@@ -760,10 +766,10 @@ export function AdvancedRulesetEditor({
                 <div className="flex flex-wrap items-center justify-between gap-osbre-xs">
                   <h4 className="text-osbre-small font-semibold uppercase tracking-wide text-foreground">Query condition</h4>
                   {query.condition === undefined
-                    ? <Button onClick={() => updateQueries(queries.map((item, index) => index === queryIndex ? { ...query, condition: defaultCondition() } : record(item)))} type="button" variant="outline" size="sm"><Plus aria-hidden="true" /> Add condition</Button>
+                    ? <Button onClick={() => updateQueries(queries.map((item, index) => index === queryIndex ? { ...query, condition: defaultCondition(defaultBinding) } : record(item)))} type="button" variant="outline" size="sm"><Plus aria-hidden="true" /> Add condition</Button>
                     : <Button onClick={() => { const next = { ...query }; delete next.condition; updateQueries(queries.map((item, index) => index === queryIndex ? next : record(item))); }} type="button" variant="ghost" size="sm">Remove condition</Button>}
                 </div>
-                {query.condition !== undefined && <ConditionEditor editorId={`query-${queryIndex}-condition`} value={query.condition} mode="query" onChange={(condition) => updateQueries(queries.map((item, index) => index === queryIndex ? { ...query, condition } : record(item)))} onJsonValidityChange={reportJsonValidity} />}
+                {query.condition !== undefined && <ConditionEditor editorId={`query-${queryIndex}-condition`} value={query.condition} mode="query" defaultBinding={defaultBinding} onChange={(condition) => updateQueries(queries.map((item, index) => index === queryIndex ? { ...query, condition } : record(item)))} onJsonValidityChange={reportJsonValidity} />}
               </section>
             </article>
           );
