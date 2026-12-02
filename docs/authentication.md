@@ -74,10 +74,11 @@ Use server-side environment/configuration values (never `NEXT_PUBLIC_` variables
 | `EVALUATION_RETENTION_DAYS` | Positive integer used by the scheduled `pnpm evaluations:prune` maintenance command to delete older evaluation records. |
 | `OIDC_REDIRECT_URI` | Exact web callback URL registered with the OIDC provider. |
 | `OIDC_POST_LOGOUT_REDIRECT_URI` | Exact post-logout redirect URL registered with the OIDC provider. |
+| `WEB_ACTION_ALLOWED_ORIGINS` | Optional comma-separated hostnames for additional trusted Next.js Server Action origins; leave empty for same-origin only. |
 | `SESSION_REDIS_URL` | Redis connection string for web sessions (`rediss://` with TLS outside local development). |
 | `SESSION_SECRET` | Base64url-encoded 32-byte AES-256-GCM key; source from a secret manager outside local development. |
 
-The API validates issuer/audience, required tenant-claim configuration, and permission-map configuration before listening. Web OIDC and Redis settings are validated when the corresponding auth route is used. There is no auth-disabled mode or anonymous fallback for protected GraphQL operations.
+The API validates issuer/audience, required tenant-claim configuration, and permission-map configuration before listening. Non-loopback OIDC issuer and JWKS endpoints must use HTTPS regardless of `NODE_ENV`; HTTP is allowed only for explicitly loopback development. Web OIDC and Redis settings are validated when the corresponding auth route is used. There is no auth-disabled mode or anonymous fallback for protected GraphQL operations.
 
 ## Configure another OIDC provider
 
@@ -112,7 +113,7 @@ SESSION_REDIS_URL=rediss://user:password@redis.example.com:6379
 SESSION_SECRET=replace-with-generated-base64url-key
 ```
 
-Keep the issuer identical in API and web configuration, register the same exact redirect values at the provider, and use separate client secrets/session keys per environment. The web server must be able to reach discovery/token endpoints and the API must be able to reach the provider's JWKS URI. Production issuers and callbacks must use HTTPS; HTTP is allowed only for loopback development URLs. Never copy the local Keycloak client secret, bootstrap credentials, or example session key into another environment. After configuration, start the API and web app and verify a sign-in, an access token with the expected audience/permission claims, a permitted GraphQL operation, and a denied operation.
+Keep the issuer identical in API and web configuration, register the same exact redirect values at the provider, and use separate client secrets/session keys per environment. The web server must be able to reach discovery/token endpoints and the API must be able to reach the provider's JWKS URI. Non-loopback OIDC and callback URLs must use HTTPS; HTTP is permitted only for loopback development. The deployment ingress must set a canonical Host, strip untrusted forwarded-host values, and prevent untrusted direct access to the Next.js origin. Keep `WEB_ACTION_ALLOWED_ORIGINS` empty unless a specific additional trusted host is required. The console sends an app-owned anti-framing policy; do not override it at the hosting layer. Never copy the local Keycloak client secret, bootstrap credentials, or example session key into another environment. After configuration, verify a sign-in, an access token with the expected audience/permission claims, a permitted GraphQL operation, and a denied operation. Before release, complete the [security deployment verification checklist](./security-deployment-checklist.md), recording external controls and unresolved blockers.
 
 ## Local development with Keycloak
 
@@ -131,7 +132,7 @@ pnpm identity:up
 - Web client: `osbre-web` (confidential; fixture secret `osbre-local-dev-secret`)
 - API audience/client: `osbre-api`
 
-The imported realm is development-only, bound to loopback, and must never be used as a production identity configuration. Sign in to the OSBRE console with the seeded `admin` user. The fixture enables PKCE `S256`, adds the `osbre-api` audience to web-client access tokens, and maps the seeded user's `tenant_id=local` attribute into the signed access token. The root `.env.example` configures `OIDC_TENANT_CLAIM=tenant_id`; it also maps local roles to OSBRE permissions. `apps/web/.env.example` contains the web client, Redis URL, and development-only encryption key. The seeded `admin` / `admin` credentials must never be reused outside local development. Do not add real credentials or production users to the realm fixture.
+The imported realm is development-only, bound to loopback, and must never be used as a production identity configuration. Sign in to the OSBRE console with the seeded `admin` user. The fixture enables PKCE `S256`, adds the `osbre-api` audience to web-client access tokens, and maps the seeded user's `tenant_id=local` attribute into the signed access token. The root `.env.example` configures `OIDC_TENANT_CLAIM=tenant_id`; it also maps local roles to OSBRE permissions. `apps/web/.env.example` contains the web client, Redis URL, development-only encryption key, and the same-origin-only default for Server Actions. The seeded `admin` / `admin` credentials must never be reused outside local development. Do not add real credentials or production users to the realm fixture.
 
 ### Assigning local users to a tenant
 

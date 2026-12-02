@@ -25,12 +25,12 @@ function csvEscape(value: string): string {
 }
 
 function protectSpreadsheetText(value: string): string {
-  return /^[\t\r\n ]*[=+@'-]/.test(value) ? `'${value}` : value;
+  return /^\s*[=+@'-]/.test(value) ? `'${value}` : value;
 }
 
 function restoreSpreadsheetText(value: string): string {
   if (value.startsWith("''")) return value.slice(1);
-  if (value.startsWith("'") && /^[\t\r\n ]*[=+@'-]/.test(value.slice(1))) return value.slice(1);
+  if (value.startsWith("'") && /^\s*[=+@'-]/.test(value.slice(1))) return value.slice(1);
   return value;
 }
 
@@ -237,12 +237,13 @@ export function serializeDecisionTableCsv(value: unknown): string {
       ];
     }),
   ];
-  return `${records.map((record) => record.map(csvEscape).join(",")).join("\r\n")}\r\n`;
+  return `${records.map((record, index) => record.map((value) => csvEscape(index === 0 ? protectSpreadsheetText(value) : value)).join(",")).join("\r\n")}\r\n`;
 }
 
 export function parseDecisionTableCsv(source: string, defaults: DecisionTableCsvDefaults = {}): unknown {
   const records = parseCsvRecords(source);
-  const header = records[0];
+  const rawHeader = records[0];
+  const header = rawHeader?.map(restoreSpreadsheetText);
   if (header?.[0]?.startsWith("# osbre-decision-table-csv-")) {
     throw new Error("This is an older CSV export format. Export the table again, or import its JSON file instead.");
   }

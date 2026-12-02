@@ -27,6 +27,25 @@ interface Bindings { [binding: string]: Fact }
 interface Activation { rule: Rule; bindings: Bindings; key: string; factIds: string[] }
 
 const defaultLimits: EvaluationLimits = { maxFirings: 1_000, maxDerivedFacts: 1_000, maxQueryRows: 1_000 };
+const hardLimits: EvaluationLimits = { maxFirings: 1_000, maxDerivedFacts: 1_000, maxQueryRows: 1_000 };
+export const MAX_INPUT_FACTS = 10_000;
+const MAX_EVALUATION_WORK = 50_000;
+
+interface EvaluationWorkBudget { remaining: number; exceeded: boolean }
+
+function consumeWork(budget: EvaluationWorkBudget): boolean {
+  if (budget.remaining <= 0) {
+    budget.exceeded = true;
+    return false;
+  }
+  budget.remaining -= 1;
+  return true;
+}
+
+export class EvaluationInputLimitError extends Error {
+  readonly code = "EVALUATION_INPUT_LIMIT" as const;
+  constructor() { super(`Evaluation may contain at most ${MAX_INPUT_FACTS} input facts`); this.name = "EvaluationInputLimitError"; }
+}
 
 export class QueryValidationError extends Error {
   readonly code = "INVALID_QUERY_REQUEST" as const;
@@ -74,42 +93,69 @@ function compareValues(operator: ComparisonOperator, left: unknown, right: unkno
   }
 }
 function usedFactIds(bindings: Bindings): Set<string> { return new Set(Object.values(bindings).map((fact) => fact.id)); }
-function matchingPattern(pattern: FactPattern, base: Bindings, facts: Fact[], excludeUsedFacts: boolean, parameters: Record<string, JsonValue> = {}): Bindings[] {
+function matchingPattern(
+  pattern: FactPattern,
+  base: Bindings,
+  facts: Fact[],
+  excludeUsedFacts: boolean,
+  parameters: Record<string, JsonValue>,
+  budget: EvaluationWorkBudget,
+): Bindings[] {
   const matches: Bindings[] = [];
   const used = usedFactIds(base);
   for (const fact of facts) {
+    if (!consumeWork(budget)) break;
     if (fact.type !== pattern.type || (excludeUsedFacts && used.has(fact.id))) continue;
     const bindings = { ...base, [pattern.binding]: fact };
-    if (pattern.where === undefined || evaluateCondition(pattern.where, bindings, facts, parameters)) matches.push(bindings);
+    if (pattern.where === undefined || evaluateCondition(pattern.where, bindings, facts, parameters, budget)) matches.push(bindings);
+    if (budget.exceeded) break;
   }
   return matches;
 }
-function evaluateCondition(condition: Condition, bindings: Bindings, facts: Fact[], parameters: Record<string, JsonValue> = {}): boolean {
+function evaluateCondition(
+  condition: Condition,
+  bindings: Bindings,
+  facts: Fact[],
+  parameters: Record<string, JsonValue>,
+  budget: EvaluationWorkBudget,
+): boolean {
   switch (condition.kind) {
     case "compare": return compareValues(condition.operator, evaluateValue(condition.left, bindings, parameters), evaluateValue(condition.right, bindings, parameters));
-    case "all": return condition.conditions.every((item) => evaluateCondition(item, bindings, facts, parameters));
-    case "any": return condition.conditions.some((item) => evaluateCondition(item, bindings, facts, parameters));
-    case "not": return !evaluateCondition(condition.condition, bindings, facts, parameters);
-    case "exists": return matchingPattern(condition.pattern, bindings, facts, false, parameters).length > 0;
-    case "notExists": return matchingPattern(condition.pattern, bindings, facts, false, parameters).length === 0;
+    case "all": return condition.conditions.every((item) => evaluateCondition(item, bindings, facts, parameters, budget));
+    case "any": return condition.conditions.some((item) => evaluateCondition(item, bindings, facts, parameters, budget));
+    case "not": return !evaluateCondition(condition.condition, bindings, facts, parameters, budget);
+    case "exists": return matchingPattern(condition.pattern, bindings, facts, false, parameters, budget).length > 0;
+    case "notExists": return matchingPattern(condition.pattern, bindings, facts, false, parameters, budget).length === 0;
   }
 }
-function matchingEnvironments(rule: Rule, facts: Fact[]): Bindings[] {
+function matchingEnvironments(rule: Rule, facts: Fact[], budget: EvaluationWorkBudget): Bindings[] {
   let environments: Bindings[] = [{}];
   for (const pattern of rule.when) {
-    environments = environments.flatMap((environment) => matchingPattern(pattern, environment, facts, true));
+    const next: Bindings[] = [];
+    for (const environment of environments) {
+      next.push(...matchingPattern(pattern, environment, facts, true, {}, budget));
+      if (budget.exceeded) return [];
+    }
+    environments = next;
     if (!environments.length) return [];
   }
-  return rule.condition === undefined ? environments : environments.filter((environment) => evaluateCondition(rule.condition!, environment, facts));
+  if (rule.condition === undefined) return environments;
+  return environments.filter((environment) => evaluateCondition(rule.condition!, environment, facts, {}, budget));
 }
 function activationKey(rule: Rule, bindings: Bindings): string {
   const bindingKey = Object.entries(bindings).sort(([a], [b]) => a.localeCompare(b)).map(([name, fact]) => [name, fact.id]);
   return JSON.stringify([rule.id, bindingKey]);
 }
-function findActivations(ruleset: RuleSet, facts: Fact[]): Activation[] {
-  return ruleset.rules.flatMap((rule) => matchingEnvironments(rule, facts).map((bindings) => ({
-    rule, bindings, key: activationKey(rule, bindings), factIds: Object.values(bindings).map((fact) => fact.id),
-  }))).sort((a, b) => b.rule.priority - a.rule.priority || a.rule.id.localeCompare(b.rule.id) || a.key.localeCompare(b.key));
+function findActivations(ruleset: RuleSet, facts: Fact[], budget: EvaluationWorkBudget): Activation[] {
+  const activations: Activation[] = [];
+  for (const rule of ruleset.rules) {
+    const environments = matchingEnvironments(rule, facts, budget);
+    for (const bindings of environments) {
+      activations.push({ rule, bindings, key: activationKey(rule, bindings), factIds: Object.values(bindings).map((fact) => fact.id) });
+    }
+    if (budget.exceeded) break;
+  }
+  return activations.sort((a, b) => b.rule.priority - a.rule.priority || a.rule.id.localeCompare(b.rule.id) || a.key.localeCompare(b.key));
 }
 function resolveTemplateValue(value: TemplateValue, bindings: Bindings): JsonValue {
   if (isRecord(value) && Object.keys(value).length === 1 && typeof value.$path === "string") {
@@ -152,12 +198,12 @@ function validateQueryRequests(definitions: RuleQuery[], requests: QueryRequest[
   }
   return selected;
 }
-function queryRows(query: RuleQuery, parameters: Record<string, JsonValue>, facts: Fact[], limit: number): QueryResult {
+function queryRows(query: RuleQuery, parameters: Record<string, JsonValue>, facts: Fact[], limit: number, budget: EvaluationWorkBudget): QueryResult {
   const unique = new Map<string, Bindings>();
   const visit = (patternIndex: number, bindings: Bindings): void => {
     if (unique.size > limit) return;
     if (patternIndex === query.when.length) {
-      if (query.condition && !evaluateCondition(query.condition, bindings, facts, parameters)) return;
+      if (query.condition && !evaluateCondition(query.condition, bindings, facts, parameters, budget)) return;
       const key = JSON.stringify(Object.entries(bindings).sort(([a], [b]) => a.localeCompare(b)).map(([name, fact]) => [name, fact.id]));
       unique.set(key, bindings);
       return;
@@ -165,22 +211,30 @@ function queryRows(query: RuleQuery, parameters: Record<string, JsonValue>, fact
     const pattern = query.when[patternIndex]!;
     const used = usedFactIds(bindings);
     for (const fact of facts) {
+      if (!consumeWork(budget)) return;
       if (fact.type !== pattern.type || used.has(fact.id)) continue;
       const next = { ...bindings, [pattern.binding]: fact };
-      if (pattern.where === undefined || evaluateCondition(pattern.where, next, facts, parameters)) visit(patternIndex + 1, next);
-      if (unique.size > limit) return;
+      if (pattern.where === undefined || evaluateCondition(pattern.where, next, facts, parameters, budget)) visit(patternIndex + 1, next);
+      if (unique.size > limit || budget.exceeded) return;
     }
   };
   visit(0, {});
   const ordered = [...unique.entries()].sort(([a], [b]) => a.localeCompare(b));
-  if (ordered.length > limit) return { name: query.name, status: "limited", rows: [] };
+  if (ordered.length > limit || budget.exceeded) return { name: query.name, status: "limited", rows: [] };
   return { name: query.name, status: "completed", rows: ordered.map(([, bindings]) => ({ bindings })) };
 }
 
 export function evaluate(request: EvaluationRequest): EvaluationResult {
   assertValidRuleSet(request.ruleset);
-  const limits = { ...defaultLimits, ...request.limits };
-  if (invalidLimit(limits.maxFirings) || invalidLimit(limits.maxDerivedFacts) || invalidLimit(limits.maxQueryRows)) throw new RangeError("Evaluation limits must be non-negative integers");
+  if (request.facts.length > MAX_INPUT_FACTS) throw new EvaluationInputLimitError();
+  const requestedLimits = { ...defaultLimits, ...request.limits };
+  if (invalidLimit(requestedLimits.maxFirings) || invalidLimit(requestedLimits.maxDerivedFacts) || invalidLimit(requestedLimits.maxQueryRows)) throw new RangeError("Evaluation limits must be non-negative integers");
+  const limits = {
+    maxFirings: Math.min(requestedLimits.maxFirings, hardLimits.maxFirings),
+    maxDerivedFacts: Math.min(requestedLimits.maxDerivedFacts, hardLimits.maxDerivedFacts),
+    maxQueryRows: Math.min(requestedLimits.maxQueryRows, hardLimits.maxQueryRows),
+  };
+  const workBudget: EvaluationWorkBudget = { remaining: MAX_EVALUATION_WORK, exceeded: false };
   const queryRequests = validateQueryRequests(request.ruleset.queries ?? [], request.queries ?? []);
   let facts = clone(request.facts);
   const assertedIds = new Set(facts.map((fact) => fact.id));
@@ -208,7 +262,7 @@ export function evaluate(request: EvaluationRequest): EvaluationResult {
     while (changed && status === "completed") {
       changed = false;
       const working = [...grounded.values()];
-      for (const activation of findActivations(request.ruleset, working)) {
+      for (const activation of findActivations(request.ruleset, working, workBudget)) {
         for (const action of activation.rule.actions) {
           if (action.kind !== "inferFact") continue;
           const data = resolveTemplate(action.data, activation.bindings);
@@ -230,10 +284,15 @@ export function evaluate(request: EvaluationRequest): EvaluationResult {
             changed = true;
           }
         }
-        if (status === "limited") break;
+        if (status === "limited" || workBudget.exceeded) break;
       }
     }
-    if (status === "limited") return;
+    if (status === "limited" || workBudget.exceeded) {
+      status = "limited";
+      terminationReason = "safety_limit";
+      error = { code: "EVALUATION_LIMIT", message: "Maximum evaluation work limit exceeded" };
+      return;
+    }
     const next = new Map<string, Fact>();
     const nextSupports = new Map<string, Set<string>>();
     for (const candidate of candidates.values()) {
@@ -254,7 +313,7 @@ export function evaluate(request: EvaluationRequest): EvaluationResult {
       const beforeSupports = inferenceSupports.get(id) ?? new Set<string>();
       for (const support of nextSupports.get(id) ?? []) {
         if (!beforeSupports.has(support)) {
-          const activation = findActivations(request.ruleset, [...grounded.values()]).find((candidate) => candidate.key === support);
+          const activation = findActivations(request.ruleset, [...grounded.values()], workBudget).find((candidate) => candidate.key === support);
           trace.add({ type: "inferenceSupported", ruleId: activation?.rule.id, factIds: [id], details: { activation: support, supportingFactIds: activation?.factIds ?? [] } });
         }
       }
@@ -270,7 +329,10 @@ export function evaluate(request: EvaluationRequest): EvaluationResult {
   while (true) {
     reconcileInference();
     if (isLimited()) break;
-    const activations = findActivations(request.ruleset, facts);
+    const activations = findActivations(request.ruleset, facts, workBudget);
+    if (workBudget.exceeded) {
+      status = "limited"; terminationReason = "safety_limit"; error = { code: "EVALUATION_LIMIT", message: "Maximum evaluation work limit exceeded" }; break;
+    }
     metrics.activationCount += activations.filter((candidate) => !fired.has(candidate.key)).length;
     const activation = activations.find((candidate) => !fired.has(candidate.key));
     if (activation === undefined) break;
@@ -313,10 +375,16 @@ export function evaluate(request: EvaluationRequest): EvaluationResult {
   const queryResults: QueryResult[] = [...queryRequests.entries()].map(([name, requested]) => {
     if (status !== "completed") return { name, status: "incomplete", rows: [] };
     const definition = queryDefinitions.get(name)!;
-    return queryRows(definition, requested.parameters ?? {}, facts, limits.maxQueryRows);
+    return queryRows(definition, requested.parameters ?? {}, facts, limits.maxQueryRows, workBudget);
   });
   for (const result of queryResults) trace.add({ type: "queryCompleted", details: { query: result.name, status: result.status, rowCount: result.rows.length } }, true);
-  if (queryResults.some((result) => result.status === "limited")) error = { code: "QUERY_RESULT_LIMIT", message: "Maximum query result row limit exceeded" };
+  if (workBudget.exceeded) {
+    status = "limited";
+    terminationReason = "safety_limit";
+    error = { code: "EVALUATION_LIMIT", message: "Maximum evaluation work limit exceeded" };
+  } else if (queryResults.some((result) => result.status === "limited")) {
+    error = { code: "QUERY_RESULT_LIMIT", message: "Maximum query result row limit exceeded" };
+  }
 
   trace.add({ type: "evaluationTerminated", details: { status, reason: terminationReason } }, true);
   return {

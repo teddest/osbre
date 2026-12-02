@@ -54,6 +54,14 @@ test("native table definitions validate and convert to executable rulesets", () 
   assert.throws(() => assertValidRuleDefinition({ ...table, hitPolicy: "invalid" }), DecisionTableValidationError);
 });
 
+test("rejects decision tables with excessive row counts", () => {
+  const oversized = {
+    ...table,
+    rows: Array.from({ length: 501 }, (_, index) => ({ ...table.rows[0]!, id: `row-${index}` })),
+  };
+  assert.ok(validateDecisionTable(oversized).some((issue) => issue.path === "rows" && issue.message.includes("at most 500 rows")));
+});
+
 test("compiles a decision table into prioritized rules with stable first-match behavior", () => {
   const compiled = compileDecisionTable(table);
   assert.equal(compiled.hitPolicy, "first");

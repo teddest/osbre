@@ -78,6 +78,19 @@ pnpm --filter @osbre/api build
 pnpm --filter @osbre/web build
 ```
 
+### Isolated audit sandbox
+
+The audit sandbox is separate from `compose.yaml`; it does not start the development services. Build its image and run a command against the committed source snapshot:
+
+```sh
+node scripts/audit-sandbox.mjs build
+node scripts/audit-sandbox.mjs run -- node --version
+```
+
+The image uses a pinned Node base image and its build context contains only the files under `audit/`. At runtime, the launcher stages committed `HEAD` outside the repository, excluding environment files, common credential/key files, local databases, generated output, and dependencies. Uncommitted and untracked files are not included. The container receives the snapshot read-only, runs as a non-root user with a cleared allowlisted environment, no network, no Docker socket, a read-only root filesystem, dropped capabilities, and bounded CPU, memory, processes, file sizes, scratch space, and runtime. Scratch is ephemeral; only command output is returned to the terminal.
+
+The sandbox does not install dependencies or include the host's `node_modules`. Do not mount host credentials or host-built dependencies into it. Runtime checks that need dependencies require a separately prepared, trusted, Linux-compatible offline bundle; otherwise use the sandbox for source-only checks. Docker shares the host kernel, so use a dedicated VM for workloads requiring a stronger isolation boundary.
+
 ### Included examples
 
 The local `local` tenant is seeded with active rulesets that demonstrate inference, queries, joins, thresholds, and multi-stage decisions:

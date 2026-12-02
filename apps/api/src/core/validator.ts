@@ -43,6 +43,13 @@ const comparisonOperators = new Set([
 ]);
 
 const actionKinds = new Set(["emitCommand", "assertFact", "inferFact", "retractFact"]);
+const MAX_DEFINITION_NODES = 20_000;
+const MAX_DEFINITION_DEPTH = 64;
+const MAX_RULES = 500;
+const MAX_QUERIES = 100;
+const MAX_PATTERNS_PER_RULE = 50;
+const MAX_DEPENDENCY_EDGES = 10_000;
+const MAX_VALIDATION_EDGE_VISITS = 100_000;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -384,7 +391,28 @@ function collectDependencies(condition: unknown, negative = false): Array<{ type
   return [];
 }
 
-function hasPath(edges: Array<{ from: string; to: string }>, from: string, to: string): boolean {
+function exceedsDefinitionShapeLimit(value: unknown): "nodes" | "depth" | undefined {
+  const pending: Array<{ value: unknown; depth: number }> = [{ value, depth: 0 }];
+  let visited = 0;
+  while (pending.length > 0) {
+    const current = pending.pop()!;
+    visited += 1;
+    if (visited > MAX_DEFINITION_NODES) return "nodes";
+    if (current.depth > MAX_DEFINITION_DEPTH) return "depth";
+    if (Array.isArray(current.value)) {
+      for (const child of current.value) pending.push({ value: child, depth: current.depth + 1 });
+    } else if (isRecord(current.value)) {
+      for (const child of Object.values(current.value)) pending.push({ value: child, depth: current.depth + 1 });
+    }
+  }
+}
+
+function hasPath(
+  adjacency: Map<string, string[]>,
+  from: string,
+  to: string,
+  budget: { visits: number },
+): boolean | undefined {
   const pending = [from];
   const visited = new Set<string>();
   while (pending.length) {
@@ -392,7 +420,11 @@ function hasPath(edges: Array<{ from: string; to: string }>, from: string, to: s
     if (current === to) return true;
     if (visited.has(current)) continue;
     visited.add(current);
-    edges.filter((edge) => edge.from === current).forEach((edge) => pending.push(edge.to));
+    for (const next of adjacency.get(current) ?? []) {
+      budget.visits += 1;
+      if (budget.visits > MAX_VALIDATION_EDGE_VISITS) return undefined;
+      pending.push(next);
+    }
   }
   return false;
 }
@@ -401,6 +433,16 @@ export function validateRuleSet(value: unknown): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
   if (!isRecord(value)) {
     return [{ path: "", code: "invalid_type", message: "Expected a ruleset object" }];
+  }
+  const shapeLimit = exceedsDefinitionShapeLimit(value);
+  if (shapeLimit) {
+    return [{
+      path: "",
+      code: "invalid_value",
+      message: shapeLimit === "nodes"
+        ? `Ruleset definition exceeds the ${MAX_DEFINITION_NODES} node limit`
+        : `Ruleset definition exceeds the depth limit of ${MAX_DEFINITION_DEPTH}`,
+    }];
   }
 
   if (typeof value.id !== "string" || value.id.length === 0) {
@@ -425,7 +467,9 @@ export function validateRuleSet(value: unknown): ValidationIssue[] {
   }
   if (value.queries !== undefined) {
     if (!Array.isArray(value.queries)) addTypeIssue(issues, "queries", "an array");
-    else {
+    else if (value.queries.length > MAX_QUERIES) {
+      issues.push({ path: "queries", code: "invalid_value", message: `Ruleset may contain at most ${MAX_QUERIES} queries` });
+    } else {
       const names = new Set<string>();
       value.queries.forEach((query, index) => {
         validateQuery(query, `queries[${index}]`, issues);
@@ -439,11 +483,17 @@ export function validateRuleSet(value: unknown): ValidationIssue[] {
 
   if (!Array.isArray(value.rules)) {
     addTypeIssue(issues, "rules", "an array");
+  } else if (value.rules.length > MAX_RULES) {
+    issues.push({ path: "rules", code: "invalid_value", message: `Ruleset may contain at most ${MAX_RULES} rules` });
   } else {
     const ruleIds = new Set<string>();
     const edges: Array<{ from: string; to: string }> = [];
     const negativeEdges: Array<{ from: string; to: string; path: string }> = [];
     value.rules.forEach((rule, index) => {
+      if (isRecord(rule) && Array.isArray(rule.when) && rule.when.length > MAX_PATTERNS_PER_RULE) {
+        issues.push({ path: `rules[${index}].when`, code: "invalid_value", message: `A rule may contain at most ${MAX_PATTERNS_PER_RULE} patterns` });
+        return;
+      }
       if (validateRule(rule, `rules[${index}]`, issues) && typeof rule.id === "string") {
         if (ruleIds.has(rule.id)) issues.push({ path: `rules[${index}].id`, code: "duplicate", message: `Rule id '${rule.id}' is duplicated` });
         ruleIds.add(rule.id);
@@ -459,14 +509,30 @@ export function validateRuleSet(value: unknown): ValidationIssue[] {
         dependencies.push(...collectDependencies(pattern.where).map((dependency) => ({ ...dependency, path: `${path}.where` })));
       });
       if (rule.condition !== undefined) dependencies.push(...collectDependencies(rule.condition).map((dependency) => ({ ...dependency, path: `rules[${index}].condition` })));
+      if (edges.length + dependencies.length * outputs.length > MAX_DEPENDENCY_EDGES) {
+        issues.push({ path: `rules[${index}]`, code: "invalid_value", message: `Ruleset dependency graph exceeds the ${MAX_DEPENDENCY_EDGES} edge limit` });
+        return;
+      }
       for (const input of dependencies) for (const output of outputs) {
         const edge = { from: input.type, to: output };
         edges.push(edge);
         if (input.negative) negativeEdges.push({ ...edge, path: input.path });
       }
     });
+    const adjacency = new Map<string, string[]>();
+    for (const edge of edges) {
+      const neighbors = adjacency.get(edge.from);
+      if (neighbors) neighbors.push(edge.to);
+      else adjacency.set(edge.from, [edge.to]);
+    }
+    const budget = { visits: 0 };
     for (const edge of negativeEdges) {
-      if (hasPath(edges, edge.to, edge.from)) issues.push({ path: edge.path, code: "invalid_value", message: `Inference dependency cycle contains unstratified negation (${edge.from} -> ${edge.to})` });
+      const cyclic = hasPath(adjacency, edge.to, edge.from, budget);
+      if (cyclic === undefined) {
+        issues.push({ path: "rules", code: "invalid_value", message: "Ruleset dependency validation exceeded its work limit" });
+        break;
+      }
+      if (cyclic) issues.push({ path: edge.path, code: "invalid_value", message: `Inference dependency cycle contains unstratified negation (${edge.from} -> ${edge.to})` });
     }
   }
 

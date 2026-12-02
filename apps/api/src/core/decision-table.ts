@@ -21,6 +21,11 @@ export class DecisionTableValidationError extends Error {
   }
 }
 
+const MAX_TABLE_NODES = 20_000;
+const MAX_TABLE_DEPTH = 64;
+const MAX_TABLE_ROWS = 500;
+const MAX_TABLE_COLUMNS = 50;
+
 const operators = new Set<ComparisonOperator>([
   "equals",
   "notEquals",
@@ -114,6 +119,23 @@ export function validateDecisionTable(value: unknown): DecisionTableValidationIs
   if (!isRecord(value)) {
     return [{ path: "", code: "invalid_type", message: "Expected a decision table object" }];
   }
+  const pending: Array<{ value: unknown; depth: number }> = [{ value, depth: 0 }];
+  let nodes = 0;
+  while (pending.length > 0) {
+    const current = pending.pop()!;
+    nodes += 1;
+    if (nodes > MAX_TABLE_NODES) {
+      return [{ path: "", code: "invalid_value", message: `Decision table exceeds the ${MAX_TABLE_NODES} node limit` }];
+    }
+    if (current.depth > MAX_TABLE_DEPTH) {
+      return [{ path: "", code: "invalid_value", message: `Decision table exceeds the depth limit of ${MAX_TABLE_DEPTH}` }];
+    }
+    if (Array.isArray(current.value)) {
+      for (const child of current.value) pending.push({ value: child, depth: current.depth + 1 });
+    } else if (isRecord(current.value)) {
+      for (const child of Object.values(current.value)) pending.push({ value: child, depth: current.depth + 1 });
+    }
+  }
 
   if (value.kind !== "decisionTable") issues.push({ path: "kind", code: "invalid_value", message: "Expected kind 'decisionTable'" });
   if (!requiredString(value.id)) issues.push({ path: "id", code: "required", message: "Decision table id is required" });
@@ -135,6 +157,7 @@ export function validateDecisionTable(value: unknown): DecisionTableValidationIs
   } else {
     columns = value.columns;
     if (columns.length === 0) issues.push({ path: "columns", code: "required", message: "At least one input column is required" });
+    if (columns.length > MAX_TABLE_COLUMNS) issues.push({ path: "columns", code: "invalid_value", message: `Decision table may contain at most ${MAX_TABLE_COLUMNS} columns` });
     const columnIds = new Set<string>();
     columns.forEach((column, index) => {
       if (validateColumn(column, `columns[${index}]`, issues) && isRecord(column) && typeof column.id === "string") {
@@ -148,6 +171,7 @@ export function validateDecisionTable(value: unknown): DecisionTableValidationIs
     issues.push({ path: "rows", code: "invalid_type", message: "Expected an array of decision rows" });
   } else {
     if (value.rows.length === 0) issues.push({ path: "rows", code: "required", message: "At least one decision row is required" });
+    if (value.rows.length > MAX_TABLE_ROWS) issues.push({ path: "rows", code: "invalid_value", message: `Decision table may contain at most ${MAX_TABLE_ROWS} rows` });
     const rowIds = new Set<string>();
     value.rows.forEach((row, index) => {
       if (validateRow(row, columns.length, `rows[${index}]`, issues) && isRecord(row) && typeof row.id === "string") {

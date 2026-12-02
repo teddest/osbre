@@ -87,6 +87,20 @@ test("accepts a valid ruleset and reports detailed validation issues", () => {
   );
 });
 
+test("rejects ruleset definitions that exceed bounded JSON nesting", () => {
+  let nested: unknown = "value";
+  for (let index = 0; index <= 64; index += 1) nested = [nested];
+  const issues = validateRuleSet({ ...baseRuleset([]), extra: nested });
+  assert.equal(issues.length, 1);
+  assert.match(issues[0]?.message ?? "", /depth limit/);
+});
+
+test("rejects ruleset definitions that exceed the node budget", () => {
+  const issues = validateRuleSet({ ...baseRuleset([]), extra: Array.from({ length: 20_001 }, () => null) });
+  assert.equal(issues.length, 1);
+  assert.match(issues[0]?.message ?? "", /node limit/);
+});
+
 test("covers malformed AST shapes with structured validation errors", () => {
   assert.equal(validateRuleSet(null)[0]?.code, "invalid_type");
   assert.throws(
@@ -139,6 +153,38 @@ test("covers malformed AST shapes with structured validation errors", () => {
   assert.ok(issues.some((issue) => issue.code === "invalid_value"));
   assert.ok(issues.some((issue) => issue.code === "unsupported_action"));
   assert.ok(nonArrayRules.some((issue) => issue.path === "rules"));
+});
+
+test("rejects evaluations with more than the hard input fact maximum", () => {
+  const tooManyFacts = Array.from({ length: 10_001 }, (_, index) => ({ id: `fact-${index}`, type: "customer", data: {} }));
+  assert.throws(() => run([], tooManyFacts), /at most 10000 input facts/);
+});
+
+test("stops evaluation when aggregate fact-pattern work exceeds its budget", () => {
+  const facts = Array.from({ length: 10_000 }, (_, index) => ({ id: `fact-${index}`, type: "customer", data: {} }));
+  const rules = Array.from({ length: 6 }, (_, index) => emitRule({
+    id: `unmatched-${index}`,
+    when: [{ type: "missing", binding: "missing" }],
+  }));
+  const result = run(rules, facts, { traceMode: "none" });
+  assert.equal(result.status, "limited");
+  assert.equal(result.error?.code, "EVALUATION_LIMIT");
+});
+
+test("bounds aggregate query traversal across requested queries", () => {
+  const facts = Array.from({ length: 10_000 }, (_, index) => ({ id: `fact-${index}`, type: "customer", data: {} }));
+  const queries = Array.from({ length: 6 }, (_, index) => ({
+    name: `query-${index}`,
+    when: [{ type: "missing", binding: "missing" }],
+    parameters: [],
+  }));
+  const result = run([], facts, {
+    traceMode: "none",
+    ruleset: { ...baseRuleset([]), queries },
+    queries: queries.map(({ name }) => ({ name })),
+  });
+  assert.equal(result.status, "limited");
+  assert.equal(result.error?.code, "EVALUATION_LIMIT");
 });
 
 test("evaluates a predicate, resolves command templates, and preserves input facts", () => {
