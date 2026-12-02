@@ -48,6 +48,14 @@ function mappedPermissions(claims: JWTPayload, config: OidcAuthConfig): Set<stri
   return permissions;
 }
 
+function isLoopbackHost(hostname: string): boolean {
+  return ["localhost", "127.0.0.1", "::1", "[::1]"].includes(hostname.toLowerCase());
+}
+
+function isSecureOrLoopback(url: URL): boolean {
+  return url.protocol === "https:" || (url.protocol === "http:" && isLoopbackHost(url.hostname));
+}
+
 export function createOidcAuthenticator(config: OidcAuthConfig): TokenAuthenticator {
   const issuerUrl = new URL(config.issuer);
   if (
@@ -57,6 +65,9 @@ export function createOidcAuthenticator(config: OidcAuthConfig): TokenAuthentica
     issuerUrl.search ||
     issuerUrl.hash
   ) throw new Error("OIDC issuer must be an HTTP(S) URL without credentials, query, or fragment");
+  if (!isSecureOrLoopback(issuerUrl)) {
+    throw new Error("OIDC issuer must use HTTPS except for explicitly loopback development");
+  }
   if (!config.audience.trim() || /\s/.test(config.audience)) throw new Error("OIDC API audience must be a non-empty single value");
   if (!config.tenantClaim.trim() || config.tenantClaim.split(".").some((part) => part.length === 0)) {
     throw new Error("OIDC tenant claim must be a non-empty claim path");
@@ -79,8 +90,12 @@ export function createOidcAuthenticator(config: OidcAuthConfig): TokenAuthentica
           throw new Error("OIDC discovery issuer mismatch or missing JWKS URI");
         }
         const jwksUri = new URL(record.jwks_uri);
-        if (jwksUri.protocol !== "https:" && issuer.startsWith("https://")) {
-          throw new Error("OIDC JWKS URI must use HTTPS");
+        const loopbackHttpPair = issuerUrl.protocol === "http:" &&
+          isLoopbackHost(issuerUrl.hostname) &&
+          jwksUri.protocol === "http:" &&
+          isLoopbackHost(jwksUri.hostname);
+        if (jwksUri.protocol !== "https:" && !loopbackHttpPair) {
+          throw new Error("OIDC JWKS URI must use HTTPS except for a loopback HTTP development issuer");
         }
         return { issuer: record.issuer, jwksUri };
       })();
@@ -138,8 +153,12 @@ export function createAuthenticatorFromEnvironment(env: NodeJS.ProcessEnv = proc
   if (!issuer || !audience) return undefined;
   const tenantClaim = env.OIDC_TENANT_CLAIM;
   if (!tenantClaim) throw new Error("OIDC_TENANT_CLAIM is required");
-  if (env.NODE_ENV === "production" && new URL(issuer).protocol !== "https:") {
+  const issuerUrl = new URL(issuer);
+  if (env.NODE_ENV === "production" && issuerUrl.protocol !== "https:") {
     throw new Error("OIDC_ISSUER_URL must use HTTPS in production");
+  }
+  if (!isSecureOrLoopback(issuerUrl)) {
+    throw new Error("OIDC_ISSUER_URL must use HTTPS except for explicitly loopback development");
   }
   const allowedAlgorithms = ["RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512", "EdDSA"];
   const algorithms = (env.OIDC_ALLOWED_ALGORITHMS ?? "RS256,ES256").split(",").map((value) => value.trim());

@@ -16,7 +16,19 @@ export async function POST(request: NextRequest) {
     const session = await removeSession(sessionId);
     idToken = session?.idToken;
   } catch {
-    // Always clear the browser cookie even if the session store is unavailable.
+    console.warn("session_revocation_failed");
+    const response = NextResponse.json(
+      { error: "Session revocation could not be confirmed. Please sign in again." },
+      { status: 503, headers: { "cache-control": "no-store" } },
+    );
+    response.cookies.set(sessionCookieName(), "", {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      path: "/",
+      maxAge: 0,
+    });
+    return response;
   }
 
   let destination = new URL("/", request.url);

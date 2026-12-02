@@ -3,6 +3,8 @@ import { ApplicationError } from "./errors.js";
 import { decodeCursor, encodeCursor, normalizePageSize } from "./pagination.js";
 import type { AuditActor, DraftRulesetInput, RulesetStore, StoredRulesetVersion } from "./ports.js";
 
+const MAX_RULESET_SEARCH_LENGTH = 128;
+
 export class RulesetService {
   constructor(private readonly store: RulesetStore) {}
 
@@ -42,6 +44,9 @@ export class RulesetService {
   }
 
   async listRulesets(tenantId: string, input: { first?: number | null; after?: string | null; search?: string | null } = {}) {
+    if (input.search !== null && input.search !== undefined && input.search.length > MAX_RULESET_SEARCH_LENGTH) {
+      throw new ApplicationError("INVALID_SEARCH", `Search text must be at most ${MAX_RULESET_SEARCH_LENGTH} characters.`);
+    }
     const page = await this.store.listRulesets(tenantId, {
       first: normalizePageSize(input.first),
       after: decodeCursor(input.after),

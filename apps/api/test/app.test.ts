@@ -42,6 +42,24 @@ test("GraphiQL is available in non-production environments", async () => {
   }
 });
 
+test("GraphQL rejects aliased list work above the aggregate cost limit before resolver execution", async () => {
+  const app = await buildApp({ logger: false });
+
+  try {
+    const aliases = Array.from({ length: 51 }, (_, index) => `ruleset${index}: rulesets(first: 100) { nodes { id } }`).join(" ");
+    const response = await app.inject({
+      method: "POST",
+      url: "/graphql",
+      payload: { query: `query CostLimit { ${aliases} }` },
+    });
+
+    assert.equal(response.statusCode, 200);
+    assert.ok(response.json().errors.some((error: { extensions?: { code?: string } }) => error.extensions?.code === "QUERY_COST_LIMIT"));
+  } finally {
+    await app.close();
+  }
+});
+
 test("GraphQL exposes the initial API metadata", async () => {
   const app = await buildApp({ logger: false });
 

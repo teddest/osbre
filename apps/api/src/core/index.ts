@@ -1,4 +1,4 @@
-export { evaluate, EvaluationRuntimeError, QueryValidationError } from "./evaluator.js";
+export { evaluate, EvaluationInputLimitError, EvaluationRuntimeError, MAX_INPUT_FACTS, QueryValidationError } from "./evaluator.js";
 export {
   assertValidRuleDefinition,
   compileDecisionTable,

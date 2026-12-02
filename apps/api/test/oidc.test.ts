@@ -48,6 +48,15 @@ async function localIssuer() {
   return { issuer, sign, server };
 }
 
+test("OIDC authenticator rejects non-loopback HTTP issuers", () => {
+  assert.throws(() => createOidcAuthenticator({
+    issuer: "http://identity.example.test",
+    audience: "osbre-api",
+    tenantClaim: "tenant_id",
+    permissionMap: {},
+  }), /HTTPS except for explicitly loopback development/);
+});
+
 test("OIDC authenticator verifies JWTs and maps configured claims to permissions", async (t) => {
   const local = await localIssuer();
   t.after(() => local.server.close());

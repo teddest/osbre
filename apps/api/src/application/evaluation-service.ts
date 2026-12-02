@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import {
   evaluate as evaluateReference,
+  EvaluationInputLimitError,
+  MAX_INPUT_FACTS,
   RuleValidationError,
   DecisionTableValidationError,
   EvaluationRuntimeError,
@@ -37,6 +39,7 @@ export class EvaluationService {
   ) {}
 
   async evaluate(input: EvaluateInput): Promise<EvaluationResult> {
+    if (input.facts.length > MAX_INPUT_FACTS) throw new EvaluationInputLimitError();
     const version = await this.selectVersion(input);
     const evaluationId = input.evaluationId ?? randomUUID();
     await this.evaluations.createEvaluation({
@@ -76,6 +79,7 @@ export class EvaluationService {
     limits?: Partial<EvaluationLimits>;
     queries?: QueryRequest[];
   }): EvaluationResult {
+    if (input.facts.length > MAX_INPUT_FACTS) throw new EvaluationInputLimitError();
     const result = evaluateReference({
       evaluationId: `preview-${randomUUID()}`,
       ruleset: toExecutableRuleSet(input.definition),

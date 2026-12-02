@@ -405,6 +405,7 @@ test("lists rulesets with stable cursor pagination, search, and limits", async (
   assert.equal((await service.listRulesets(tenantId, { search: "beta" })).nodes[0]?.key, "beta");
 
   await assert.rejects(() => service.listRulesets(tenantId, { first: 101 }), (error: unknown) => error instanceof ApplicationError && error.code === "INVALID_PAGE_SIZE");
+  await assert.rejects(() => service.listRulesets(tenantId, { search: "a".repeat(129) }), (error: unknown) => error instanceof ApplicationError && error.code === "INVALID_SEARCH");
   await assert.rejects(() => service.listRulesets(tenantId, { after: "not-a-cursor" }), (error: unknown) => error instanceof ApplicationError && error.code === "INVALID_CURSOR");
 });
 
